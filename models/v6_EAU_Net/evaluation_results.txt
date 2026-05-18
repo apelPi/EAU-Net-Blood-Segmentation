@@ -1,0 +1,5 @@
+--- Evaluation Results ---
+Class RBC: IoU=0.8883, Dice=0.9398, Count MAE=0.9921
+Class WBC: IoU=0.9166, Dice=0.9532, Count MAE=0.1712
+Class Platelet: IoU=0.6432, Dice=0.7319, Count MAE=0.0748
+Overall mIoU: 0.8160, mDice: 0.8750
