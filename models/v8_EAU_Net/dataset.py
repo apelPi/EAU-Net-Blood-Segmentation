@@ -1,0 +1,85 @@
+import glob
+import os
+
+import albumentations as A
+import cv2
+import numpy as np
+import torch
+from torch.utils.data import Dataset
+
+from .pseudo_masks import count_boxes
+
+IMAGENET_MEAN = (0.485, 0.456, 0.406)
+IMAGENET_STD = (0.229, 0.224, 0.225)
+_EDGE_KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+
+
+def instance_edges(inst):
+    """Morphological gradient of the *instance* map: (Y (+) S) != (Y (-) S), Eq. 3.17.
+    Marks cell borders against the background *and* the seam between touching cells."""
+    return (cv2.dilate(inst, _EDGE_KERNEL) != cv2.erode(inst, _EDGE_KERNEL)).astype(np.float32)
+
+
+def train_transform(size):
+    return A.Compose([
+        A.Resize(size, size),
+        A.Affine(translate_percent=(-0.05, 0.05), scale=(0.95, 1.05), rotate=(-15, 15), p=0.5),
+        A.HorizontalFlip(p=0.5),
+        A.VerticalFlip(p=0.5),
+        A.RandomRotate90(p=0.5),
+        A.RandomBrightnessContrast(p=0.5),
+        A.ElasticTransform(p=0.2),
+        A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
+    ])
+
+
+def eval_transform(size):
+    # No augmentation at evaluation time: only resize + normalize.
+    return A.Compose([A.Resize(size, size), A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD)])
+
+
+class TXLPBCDataset(Dataset):
+    """Returns (image, semantic mask, edge target, ground-truth counts).
+
+    Ground-truth counts come from the number of annotated boxes, not from connected components
+    of the pseudo-mask (which merges overlapping ellipses and undercounts).
+    """
+    def __init__(self, data_root, split, transform):
+        self.split = split
+        self.transform = transform
+        self.mask_dir = os.path.join(data_root, 'pseudo_masks_v8', split)
+        self.label_dir = os.path.join(data_root, 'labels', split)
+        img_dir = os.path.join(data_root, 'images', split)
+        self.images = sorted(f for f in glob.glob(os.path.join(img_dir, '*')) if f.lower().endswith(('.jpg', '.png')))
+        if not self.images:
+            raise FileNotFoundError(f"No images in {img_dir}")
+        missing = [p for p in self.images if not os.path.exists(self._mask_paths(p)[0])]
+        if missing:
+            raise FileNotFoundError(f"{len(missing)} pseudo-masks missing for '{split}'. "
+                                    f"Run: python -m models.v8_EAU_Net.pseudo_masks")
+
+    def _mask_paths(self, img_path):
+        stem = os.path.splitext(os.path.basename(img_path))[0]
+        return (os.path.join(self.mask_dir, stem + '_sem.png'),
+                os.path.join(self.mask_dir, stem + '_inst.png'),
+                os.path.join(self.label_dir, stem + '.txt'))
+
+    def __len__(self):
+        return len(self.images)
+
+    def __getitem__(self, idx):
+        img_path = self.images[idx]
+        sem_path, inst_path, label_path = self._mask_paths(img_path)
+        image = cv2.cvtColor(cv2.imread(img_path), cv2.COLOR_BGR2RGB)
+        sem = cv2.imread(sem_path, cv2.IMREAD_UNCHANGED)
+        inst = cv2.imread(inst_path, cv2.IMREAD_UNCHANGED)
+
+        out = self.transform(image=image, masks=[sem, inst])
+        image, (sem, inst) = out['image'], out['masks']
+
+        edge = instance_edges(np.ascontiguousarray(inst))
+        counts = count_boxes(label_path)
+        return (torch.from_numpy(image.transpose(2, 0, 1).copy()).float(),
+                torch.from_numpy(np.ascontiguousarray(sem)).long(),
+                torch.from_numpy(edge).unsqueeze(0),
+                torch.tensor([counts['RBC'], counts['WBC'], counts['Platelet']]))

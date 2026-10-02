@@ -36,12 +36,42 @@ EAU-Net-Blood-Segmentation/
 │   │
 │   ├── v7_EAU_Net_Domain_Adaptation/    # Domain Adaptive Architecture (CDV)
 │   │
+│   ├── v8_EAU_Net/                      # Thesis-faithful rewrite + held-out evaluation (MTP-V)
+│   │   ├── model.py                     # Edge branch on D1, AWARE r={1,6,12,18}
+│   │   ├── pseudo_masks.py              # Hybrid GT + per-cell instance maps
+│   │   ├── dataset.py                   # Instance-aware edge targets, box-count GT
+│   │   ├── losses.py                    # CE + Dice + weighted edge BCE
+│   │   ├── counting.py                  # Edge-guided watershed
+│   │   ├── inference.py                 # 1/3/8-fold TTA
+│   │   ├── train.py / evaluate.py
+│   │
 │   └── baselines/                       # State-of-the-art Replications
 │       ├── HemoDetect_UNet/             # Standard U-Net Baseline
 │       ├── MaskRCNN/                    # Attention-Enhanced Mask R-CNN
 │       ├── Multiclass_UNet/             # Multiclass Semantic Segmentation
 │       └── YOLOv8/                      # CBC-TXLNet Object Detection
+│
+├── docs/                                # Predecessor's thesis report + context pages
+├── checkpoints/                         # Weights and eval JSONs (git-ignored)
+├── data/TXL-PBC_Dataset/                # Dataset (git-ignored)
+└── misc/                                # Earlier side experiments (ellipse peel-off, SINet)
 ```
+
+## 🔧 v8: running locally
+
+```bash
+py -3.12 -m venv .venv
+.venv/Scripts/python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+.venv/Scripts/python -m pip install -r requirements.txt
+
+.venv/Scripts/python -m models.v8_EAU_Net.pseudo_masks             # once, ~6 min
+.venv/Scripts/python -m models.v8_EAU_Net.train --epochs 50
+.venv/Scripts/python -m models.v8_EAU_Net.evaluate --arch v8 --weights checkpoints/v8/final.pth
+```
+
+`evaluate.py` picks the counting threshold on `val` and reports on `test`. The count ground truth is the
+number of annotated boxes per image. Re-evaluate the predecessor's weights with
+`--arch v6 --weights checkpoints/v6_EAUNet_weights.pth --tta 3`.
 
 ## ⚖️ Tri-Pillar Comparison Strategy
 To rigorously validate the superiority of EAU-Net, this repository includes replicated baselines tested under identical conditions:
