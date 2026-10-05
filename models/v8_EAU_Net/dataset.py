@@ -38,31 +38,53 @@ def eval_transform(size):
     return A.Compose([A.Resize(size, size), A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD)])
 
 
+def image_sources(data_root):
+    """{image file name: source dataset} from TXL-PBC's metadata_file.xlsx (BCCD, BCDD, PBC, Raabin-WBC)."""
+    import openpyxl
+    ws = openpyxl.load_workbook(os.path.join(data_root, 'metadata_file.xlsx'), read_only=True).active
+    rows = ws.iter_rows(values_only=True)
+    header = next(rows)
+    src, new = header.index('Source_Dataset'), header.index('New_Image_Name')
+    return {r[new]: r[src] for r in rows if r[new]}
+
+
 class TXLPBCDataset(Dataset):
     """Returns (image, semantic mask, edge target, ground-truth counts).
 
     Ground-truth counts come from the number of annotated boxes, not from connected components
     of the pseudo-mask (which merges overlapping ellipses and undercounts).
+
+    split may be one split name or a list of them. include_sources / exclude_sources filter images
+    by the TXL-PBC source dataset (for leave-one-source-out experiments).
     """
-    def __init__(self, data_root, split, transform):
+    def __init__(self, data_root, split, transform, include_sources=None, exclude_sources=None):
         self.split = split
         self.transform = transform
-        self.mask_dir = os.path.join(data_root, 'pseudo_masks_v8', split)
-        self.label_dir = os.path.join(data_root, 'labels', split)
-        img_dir = os.path.join(data_root, 'images', split)
-        self.images = sorted(f for f in glob.glob(os.path.join(img_dir, '*')) if f.lower().endswith(('.jpg', '.png')))
+        self.data_root = data_root
+        splits = [split] if isinstance(split, str) else list(split)
+        self.images = []
+        for sp in splits:
+            img_dir = os.path.join(data_root, 'images', sp)
+            self.images += sorted(f for f in glob.glob(os.path.join(img_dir, '*')) if f.lower().endswith(('.jpg', '.png')))
+        if include_sources or exclude_sources:
+            src = image_sources(data_root)
+            self.images = [f for f in self.images
+                           if (not include_sources or src.get(os.path.basename(f)) in include_sources)
+                           and (not exclude_sources or src.get(os.path.basename(f)) not in exclude_sources)]
         if not self.images:
-            raise FileNotFoundError(f"No images in {img_dir}")
+            raise FileNotFoundError(f"No images for split(s) {splits} with the given source filter")
         missing = [p for p in self.images if not os.path.exists(self._mask_paths(p)[0])]
         if missing:
-            raise FileNotFoundError(f"{len(missing)} pseudo-masks missing for '{split}'. "
+            raise FileNotFoundError(f"{len(missing)} pseudo-masks missing for {splits}. "
                                     f"Run: python -m models.v8_EAU_Net.pseudo_masks")
 
     def _mask_paths(self, img_path):
+        sp = os.path.basename(os.path.dirname(img_path))
         stem = os.path.splitext(os.path.basename(img_path))[0]
-        return (os.path.join(self.mask_dir, stem + '_sem.png'),
-                os.path.join(self.mask_dir, stem + '_inst.png'),
-                os.path.join(self.label_dir, stem + '.txt'))
+        mask_dir = os.path.join(self.data_root, 'pseudo_masks_v8', sp)
+        return (os.path.join(mask_dir, stem + '_sem.png'),
+                os.path.join(mask_dir, stem + '_inst.png'),
+                os.path.join(self.data_root, 'labels', sp, stem + '.txt'))
 
     def __len__(self):
         return len(self.images)

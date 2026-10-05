@@ -1,0 +1,33 @@
+{
+  "n_images": 60,
+  "sam_sec_per_image": 0.9769443074862162,
+  "classes": {
+    "RBC": {
+      "n_cells": 886,
+      "edge_align_current": 1.3325904540162592,
+      "edge_align_sam": 2.4317828384532887,
+      "frac_cells_sam_better_aligned": 0.9650112866817155,
+      "fill_current": 0.7882750056338996,
+      "fill_sam": 0.6574920309867592,
+      "iou_sam_vs_current": 0.7355833268830523
+    },
+    "WBC": {
+      "n_cells": 61,
+      "edge_align_current": 6.416362125365461,
+      "edge_align_sam": 4.968180947616452,
+      "frac_cells_sam_better_aligned": 0.14754098360655737,
+      "fill_current": 0.6010857788873709,
+      "fill_sam": 0.6205648925153253,
+      "iou_sam_vs_current": 0.812259740676822
+    },
+    "Platelet": {
+      "n_cells": 15,
+      "edge_align_current": 5.780529737472534,
+      "edge_align_sam": 3.918028974533081,
+      "frac_cells_sam_better_aligned": 0.0,
+      "fill_current": 0.3259903957359025,
+      "fill_sam": 0.4596064862478547,
+      "iou_sam_vs_current": 0.6799177642879017
+    }
+  }
+}

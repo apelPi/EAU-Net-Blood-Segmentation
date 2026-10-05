@@ -32,18 +32,22 @@ DEFAULT_GRID = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
 
 
 def build_model(arch, weights, device, base=64):
+    """v8 checkpoints carry their training args, so ablation variants rebuild themselves."""
     if arch == 'v6':
         from models.v6_EAU_Net.model import EAUNet as EAUNetV6
         model = EAUNetV6(in_channels=3, num_classes=4)
+        state = torch.load(weights, map_location=device, weights_only=True)
     else:
         from .model import EAUNet
-        model = EAUNet(in_channels=3, num_classes=4, base=base)
-    state = torch.load(weights, map_location=device, weights_only=True)
+        state = torch.load(weights, map_location=device, weights_only=False)
+        args = state.get('args', {}) if isinstance(state, dict) else {}
+        model = EAUNet(in_channels=3, num_classes=4, base=args.get('base', base),
+                       use_aware=not args.get('no_aware', False), use_attention=not args.get('no_attention', False))
     model.load_state_dict(state.get('model', state))
     return model.to(device).eval()
 
 
-def collect(model, loader, device, tta, arch):
+def collect(model, loader, device, tta, arch, use_edges=True):
     """Runs the network once per image and keeps what the metrics need."""
     out = []
     for images, sem, _, counts in loader:
@@ -51,7 +55,7 @@ def collect(model, loader, device, tta, arch):
         pred = seg_prob.argmax(1).cpu().numpy().astype(np.uint8)
         edge = edge_prob[:, 0].cpu().numpy().astype(np.float16)
         for i in range(images.size(0)):
-            out.append({'pred': pred[i], 'edge': edge[i] if arch == 'v8' else None,
+            out.append({'pred': pred[i], 'edge': edge[i] if (arch == 'v8' and use_edges) else None,
                         'sem': sem[i].numpy().astype(np.uint8), 'counts': counts[i].numpy()})
     return out
 
@@ -116,7 +120,11 @@ def report(records, count_fn, params):
             legacy.append(label(g, structure=STRUCT_8)[1])
         e = np.array(errs[name])
         gt = np.array([int(r['counts'][k]) for r in records])
+        # 95% bootstrap CI over images (2000 resamples, fixed seed)
+        boot = np.abs(e)[np.random.default_rng(0).integers(0, len(e), (2000, len(e)))].mean(1)
         res['classes'][name] = {
+            'count_mae_ci95': [float(np.percentile(boot, 2.5)), float(np.percentile(boot, 97.5))],
+            'per_image_error': e.tolist(),
             'iou': float(np.mean(ious)) if ious else 0.0,  # per-image mean, as in v6
             'dice': float(np.mean(dices)) if dices else 0.0,
             'iou_dataset': float(inter_tot / max(union_tot, 1)),
@@ -136,9 +144,10 @@ def print_report(res, title):
     print(f"\n=== {title} | {res['n_images']} images ===")
     for name, p in res['params'].items():
         print(f"  {name:<9} counting params: {p}")
-    print(f"{'Class':<9}{'IoU':>8}{'Dice':>8}{'MAE':>8}{'Bias':>8}{'GT n':>8}{'CC n':>8}")
+    print(f"{'Class':<9}{'IoU':>8}{'Dice':>8}{'MAE':>8}{'95% CI':>16}{'Bias':>8}{'GT n':>8}{'CC n':>8}")
     for name, v in res['classes'].items():
-        print(f"{name:<9}{v['iou']:>8.4f}{v['dice']:>8.4f}{v['count_mae']:>8.3f}{v['count_bias']:>+8.3f}"
+        ci = f"[{v['count_mae_ci95'][0]:.3f}, {v['count_mae_ci95'][1]:.3f}]"
+        print(f"{name:<9}{v['iou']:>8.4f}{v['dice']:>8.4f}{v['count_mae']:>8.3f}{ci:>16}{v['count_bias']:>+8.3f}"
               f"{v['mean_gt_count']:>8.2f}{v['legacy_gt_mean_count']:>8.2f}")
     print(f"mIoU {res['mIoU']:.4f}  mDice {res['mDice']:.4f}")
     print("(GT n = mean boxes per image; CC n = mean connected components in the pseudo-mask, i.e. v6's GT)")
@@ -150,7 +159,10 @@ def main():
     p.add_argument('--weights', required=True)
     p.add_argument('--counter', choices=['v6', 'v8'], help="defaults to --arch")
     p.add_argument('--data-root', default='data/TXL-PBC_Dataset/TXL-PBC')
-    p.add_argument('--split', default='test')
+    p.add_argument('--split', default='test', help="split to report on; comma-separate to combine (e.g. train,val,test)")
+    p.add_argument('--source', nargs='*', default=None, help="only report on these TXL-PBC sources (e.g. BCCD)")
+    p.add_argument('--tune-exclude-source', nargs='*', default=None,
+                   help="drop these sources from the tuning split (leave-one-source-out)")
     p.add_argument('--tune-on', default='val', help="split used to tune counting params ('none' = DEFAULT_PARAMS)")
     p.add_argument('--params', default=None,
                    help="JSON file with fixed per-class counting params (skips tuning); v6 accepts a number")
@@ -159,16 +171,20 @@ def main():
     p.add_argument('--tta', type=int, default=8, choices=[1, 3, 8])
     p.add_argument('--batch-size', type=int, default=4)
     p.add_argument('--out', default=None, help="JSON output path")
+    p.add_argument('--no-edges', action='store_true',
+                   help="ignore the edge head when counting (models trained with --edge-weight 0)")
     a = p.parse_args()
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = build_model(a.arch, a.weights, device, a.base)
     count_fn = make_counter(a.counter or a.arch)
 
-    def records_for(split):
-        ds = TXLPBCDataset(a.data_root, split, eval_transform(a.img_size))
+    def records_for(split, include=None, exclude=None):
+        ds = TXLPBCDataset(a.data_root, split.split(','), eval_transform(a.img_size),
+                           include_sources=include, exclude_sources=exclude)
         print(f"Running {a.arch} on '{split}' ({len(ds)} images, TTA x{a.tta}) ...")
-        return collect(model, DataLoader(ds, batch_size=a.batch_size), device, a.tta, a.arch)
+        return collect(model, DataLoader(ds, batch_size=a.batch_size), device, a.tta, a.arch,
+                       use_edges=not a.no_edges)
 
     counter = a.counter or a.arch
     if a.params is not None:
@@ -180,19 +196,20 @@ def main():
         tuned_on = None
     elif a.tune_on != 'none':
         print(f"Tuning counting parameters per class on '{a.tune_on}':")
-        params = tune(records_for(a.tune_on), count_fn, search_space(counter, a.img_size))
+        params = tune(records_for(a.tune_on, exclude=a.tune_exclude_source), count_fn,
+                      search_space(counter, a.img_size))
         tuned_on = a.tune_on
     else:
         params = ({name: 0.1 for name in CLASS_MAPPING.values()} if counter == 'v6'
                   else scale_params(DEFAULT_PARAMS, a.img_size))
         tuned_on = None
 
-    res = report(records_for(a.split), count_fn, params)
+    res = report(records_for(a.split, include=a.source), count_fn, params)
     res.update({'arch': a.arch, 'counter': counter, 'split': a.split, 'tta': a.tta,
-                'tuned_on': tuned_on, 'weights': a.weights})
+                'tuned_on': tuned_on, 'weights': a.weights, 'source': a.source})
     print_report(res, f"{a.arch} on {a.split}")
 
-    out = a.out or os.path.join(os.path.dirname(a.weights), f"eval_{a.arch}_{a.split}.json")
+    out = a.out or os.path.join(os.path.dirname(a.weights), f"eval_{a.arch}_{a.split.replace(',', '+')}.json")
     with open(out, 'w') as f:
         json.dump(res, f, indent=2)
     print(f"Saved -> {out}")

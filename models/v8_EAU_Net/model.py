@@ -96,8 +96,12 @@ class EAUNet(nn.Module):
         match v6's capacity.
       * Both heads return logits; apply softmax / sigmoid outside (needed for BCEWithLogits).
     """
-    def __init__(self, in_channels=3, num_classes=4, base=64, aware_rates=(1, 6, 12, 18)):
+    def __init__(self, in_channels=3, num_classes=4, base=64, aware_rates=(1, 6, 12, 18),
+                 use_aware=True, use_attention=True):
+        """use_aware / use_attention = False give the ablation baselines (plain U-Net bottleneck /
+        plain skip connections). Train without the edge branch with --edge-weight 0."""
         super().__init__()
+        self.use_attention = use_attention
         c1, c2, c3, c4, c5 = base, base * 2, base * 4, base * 8, base * 16
 
         # --- Encoder ---
@@ -109,7 +113,7 @@ class EAUNet(nn.Module):
 
         # --- Bottleneck ---
         self.enc5 = DoubleConv(c4, c5)
-        self.aware = AWAREContextBlock(c5, rates=aware_rates)
+        self.aware = AWAREContextBlock(c5, rates=aware_rates) if use_aware else nn.Identity()
 
         # --- Decoder ---
         self.up4 = nn.ConvTranspose2d(c5, c4, kernel_size=2, stride=2)
@@ -139,7 +143,7 @@ class EAUNet(nn.Module):
 
     def _up(self, up, ag, dec, d, skip):
         d = up(d)
-        return dec(torch.cat([ag(g=d, x=skip), d], dim=1))
+        return dec(torch.cat([ag(g=d, x=skip) if self.use_attention else skip, d], dim=1))
 
     def forward(self, x):
         e1 = self.enc1(x)
