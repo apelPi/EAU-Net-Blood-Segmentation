@@ -7,3 +7,5 @@ data/
 checkpoints/
 misc/sinet_experiment/
 desktop.ini
+docs/*.pdf
+docs/REFERENCE_AUDIT.md
