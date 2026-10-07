@@ -1,0 +1,166 @@
+\documentclass[12pt,phd,times]{pkmthesis}
+\usepackage{amsmath,epsfig,graphicx,setspace,url,float}
+\usepackage{pstricks,colortab,pifont}
+\usepackage{lscape,multicol,multirow,longtable,subfigure}
+\usepackage{cite, bm}                           % Due to this hyberref will not work for references (PKM on 07/07/08)
+\usepackage[english]{babel}
+\usepackage[small,bf]{caption}              % Added on 26/08/08
+\captionsetup[table]{position=top}          % table captions sit above the table
+\usepackage{csquotes}
+\usepackage{threeparttable}
+\setlength{\textfloatsep}{1cm}              % Spacing b/w  float and text (PKM 01/11/08)
+%..........................................................................................................................................
+\normalem                                   % Added on 01/07/08 to avoid underline in the references
+\setlength{\abovecaptionskip}{8pt}          % Added on 08/07/08
+\setlength{\belowcaptionskip}{8pt}          % Added on 08/07/08
+%..........................................................................................................................................
+% ---- Packages added for this report (diagrams, tables, algorithm box) ----
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,backgrounds}
+\tikzset{every picture/.append style={execute at begin picture={\linespread{1}\selectfont}}} % single-spaced text inside diagrams
+\usepackage{array,tabularx,makecell}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\graphicspath{{figures/}}
+% ---- Custom macros used in the text ----
+\newcommand{\EAU}{EAU-Net}
+\newcommand{\MAE}{\mathrm{MAE}}
+%..........................................................................................................................................
+\usepackage{hyperref}
+\usepackage{extra_functions}
+\input{pagesetup_pkm_middleside.tex}       % Middle alignment
+\hypersetup{pdftitle={Edge-Aware Segmentation for Counting Overlapping Blood Cells},
+            pdfauthor={Aditya Bharadwaj},
+            pdfsubject={MTP Report}}
+\raggedbottom                               % o6/08/08  (Remove Unnecessary space b/w paragraphs)
+%******************************************************************************************************************************************
+
+\begin {document}
+\setcounter{page}{1} \pagenumbering{roman}  % 03/07/08
+\doublespacing                              % or use \baselineskip 12pt (12, 18 and 24)
+%*************************************************** FRONT PAGES**********************************************
+\thispagestyle{empty}
+\pdfbookmark{Title}{Title}
+\include{FrontPages/title_page}
+\thispagestyle{empty}
+
+\clearpage
+\thispagestyle{empty}
+\pdfbookmark{Certificate}{Certificate}
+\include{FrontPages/Certificate}
+
+\thispagestyle{empty}
+\pdfbookmark{Acknowledgement}{Acknowledgement}
+\include{FrontPages/Acknowledgement}
+\thispagestyle{empty}
+\clearpage
+
+\thispagestyle{empty}
+\pdfbookmark{Abstract}{Abstract}
+{\renewcommand{\baselinestretch}{1.5}
+{%\small\normalsize
+\begin{center}
+	{\bf{Abstract}}
+\end{center}
+{\em{\noindent A Complete Blood Count reports the numbers of red blood cells (RBCs), white blood cells (WBCs) and platelets, and counting them from peripheral blood smear images is attractive for low-cost and point-of-care settings. The hard case is red cells that touch and overlap: a per-pixel segmentation merges them into one region, and on the TXL-PBC dataset such regions number only 6.2 per test image against 13.5 annotated red cells. Most published work instead uses object detectors and reports mAP, which does not measure counting error, and the available datasets provide bounding boxes rather than pixel masks.
+
+This mid-term report reviews the literature, identifies six research gaps, and adopts the Edge-Aware Attention U-Net (EAU-Net) as the base method: a U-Net with attention gates, a multi-scale atrous bottleneck and a parallel edge branch, trained on pseudo-masks derived from boxes and followed by watershed counting. The method was re-implemented to its specification, with edge targets taken from per-cell instance maps so that the seam between touching cells is labelled, and evaluated under a held-out protocol: counting thresholds are tuned on the validation split, the test split is scored once, and the ground-truth count is the number of annotated boxes. On the TXL-PBC test set the model reaches an RBC count error of 1.12 cells per image (95\% CI 0.86--1.44, bias $+0.10$), 0.07 for WBCs and 0.03 for platelets, at 0.823 mIoU. Without edge supervision the same network errs by 3.27, and a plain U-Net by 3.10. A YOLOv8s detector reaches 1.36 only when its confidence threshold is tuned on validation data (3.52 at the default), and the difference from EAU-Net is not statistically significant. The remaining work is supported by feasibility results: learned instance separation (counting from label-derived boundaries gives 0.11), box-prompted SAM pseudo-masks (better edge-aligned than ellipses for 96.5\% of 886 RBCs), and cross-dataset performance, where RBC error rises from 1.87 to 3.29 when a source is held out of training and which will be addressed by colour normalisation or continual learning. The final objective is a mobile application of the framework for point-of-care counting.
+\\
+
+\textbf{Keywords:} Blood Cell Counting, Semantic Segmentation, Edge-Aware Learning, Attention U-Net, Watershed, Pseudo-Masks, Segment Anything, Stain Normalisation, Continual Learning, Mobile Health, TXL-PBC}}}
+\thispagestyle{empty}
+\clearpage
+%..........................................................................................................................................
+% For the fancy chapters (Don't remove these lines- 03/07/08)
+\clearpage
+\thispagestyle{empty}
+\dominitoc
+\dominilof
+\dominilot
+\fancyhf{} \fancyhead[LE]{\bfseries\small{\leftmark}}
+\fancyhead[RO]{\bfseries\small{\rightmark}}
+\fancyfoot[CE,CO]{\bfseries\thepage}
+%..........................................................................................................................................
+%TABLE OF CONTENTS
+\renewcommand{\baselinestretch}{1}
+\pdfbookmark[0]{Index}{index}
+\pdfbookmark[1]{Contents}{toc}
+\fancyhead[LE]{\bfseries\small{Contents}}
+\fancyhead[RO]{\bfseries\small{Contents}}
+\tableofcontents
+\clearpage
+%.........................................................................................................................................
+ %LIST OF FIGURES
+\pdfbookmark[1]{List of Figures}{lof}
+\addstarredchapter{List of Figures}       % PKM 05/07/08 (For more options  refer minitoc.pdf on page 36)
+\fancyhead[LE]{\bfseries\small{List of Figures}}
+\fancyhead[RO]{\bfseries\small{List of Figures}}
+\listoffigures
+\clearpage
+%..........................................................................................................................................
+% LIST OF TABLES
+\pdfbookmark[1]{List of Tables}{lot}
+\addstarredchapter{List of Tables}         % or use \mtcaddchapter[List of Tables] [Please Refer minitoc.pdf]
+\fancyhead[LE]{\bfseries\small{List of Tables}}
+\fancyhead[RO]{\bfseries\small{List of Tables}}
+\listoftables
+\clearpage
+%..........................................................................................................................................
+% LIST OF ACRONYMS
+\fancyhead[LE]{\bfseries\small{List of Acronyms}}
+\fancyhead[RO]{\bfseries\small{List of Acronyms}}
+\pdfbookmark[1]{List of Acronyms}{loa}
+\addstarredchapter{List of Acronyms}
+\include{FrontPages/Acronyms}
+\clearpage
+%..........................................................................................................................................
+\fancyhf{}
+\fancyhead[LE]{\bfseries\small{\leftmark}}
+\fancyhead[RO]{\bfseries\small{\rightmark}}
+\fancyfoot[CE,CO]{\bfseries\thepage}
+\setcounter{page}{1} \pagenumbering{arabic}
+\renewcommand{\labelenumi}{(\roman{enumi})}   % Added on 09/08/2008
+%*******************************************************************************************************************************************************************************************
+
+
+%************************************************ BEGIN CHAPTERS **********************************************
+\chapter{Introduction}\label{chap:intro}
+\vspace{-1cm}
+
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter introduces the project. Section~\ref{sec:intro_background} describes automated blood cell counting and the observations that motivate a segmentation-based, edge-aware approach. Section~\ref{sec:intro_objectives} sets out the objectives and the deliverable each one produces. Section~\ref{sec:intro_org} outlines the remaining chapters.}
+\include{chapters/1/introduction}
+
+\chapter{Literature Review}\label{chap:L_survey}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter reviews the literature on which the project builds. Section~\ref{sec:lr_background} covers the background: classical image processing, object detection, semantic and boundary-aware segmentation, learning from boxes, and density counting. Section~\ref{sec:lr_related} discusses the key related works, each with its limitation, and ends with a comparison table. Section~\ref{sec:lr_gap} lists the research gaps, and Section~\ref{sec:lr_rq} states the problem and the research questions.}
+\include{chapters/2/literature_review}
+
+\chapter{Proposed Methodology}\label{chap:methodology}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter describes the method and how it is evaluated. Section~\ref{sec:m_formulation} formulates the counting problem and its metrics. Section~\ref{sec:m_model} describes the EAU-Net architecture, Section~\ref{sec:m_pseudo} the pseudo-masks and instance-aware edge targets, and Section~\ref{sec:m_counting} the edge-guided counting stage. Section~\ref{sec:m_protocol} defines the held-out evaluation protocol, and Section~\ref{sec:m_proposed} presents the proposed directions, including cross-dataset robustness and the mobile application.}
+\include{chapters/3/methodology}
+
+\chapter{Results and Discussion}\label{chap:results}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter reports the experiments carried out so far. Section~\ref{sec:r_setup} describes the setup. Section~\ref{sec:r_main} compares the method with segmentation and detection baselines, and Section~\ref{sec:r_ablation} presents ablations and error analysis. Section~\ref{sec:r_feasibility} reports the feasibility studies for the proposed directions. Section~\ref{sec:r_discussion} discusses the findings, Section~\ref{sec:c_conclusions} draws the conclusions of the mid-term work, and Section~\ref{sec:c_future} sets out the future scope.}
+\include{chapters/4/experiments_results}
+
+%**************************************************BIBLIOGRAPHY********************************************************
+\fancyhead[LE]{\bfseries\small{Bibliography}}
+\fancyhead[RO]{\bfseries\small{Bibliography}}
+\pdfbookmark[1]{Bibliography}{los}
+\addstarredchapter{Bibliography}   % PKM 05/07/08 (For more options refer minitoc.pdf on page 36)
+\baselineskip 14pt   %12, 18 and 24
+\small
+\bibliographystyle{unsrt}
+\bibliography{chapters/references/references}
+
+\end{document}

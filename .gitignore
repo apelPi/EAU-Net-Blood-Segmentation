@@ -9,3 +9,21 @@ misc/sinet_experiment/
 desktop.ini
 docs/*.pdf
 docs/REFERENCE_AUDIT.md
+
+# LaTeX report and slides
+report/template/
+report/overleaf/
+report/**/*.aux
+report/**/*.log
+report/**/*.out
+report/**/*.toc
+report/**/*.lof
+report/**/*.lot
+report/**/*.blg
+report/**/*.synctex.gz
+report/**/*.nav
+report/**/*.snm
+report/**/*.mtc*
+report/**/*.maf
+report/**/*.mlf*
+report/**/*.mlt*

@@ -1,0 +1,585 @@
+\documentclass[aspectratio=169,11pt,xcolor=table]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,booktabs,array,multirow}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{algorithm,algpseudocode}
+
+% ---------------------------------------------------------------- Theme
+\usetheme{default}
+\definecolor{navy}{HTML}{16213A}
+\definecolor{rust}{HTML}{B4400B}
+\definecolor{mist}{HTML}{ECEFF3}
+\definecolor{ink}{HTML}{3F4A5A}
+\definecolor{peach}{HTML}{FBEADF}
+\setbeamercolor{normal text}{fg=navy}
+\setbeamercolor{frametitle}{fg=white,bg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{subtitle}{fg=rust}
+\setbeamercolor{structure}{fg=rust}
+\setbeamercolor{itemize item}{fg=rust}
+\setbeamercolor{itemize subitem}{fg=rust}
+\setbeamercolor{block title}{fg=white,bg=navy}
+\setbeamercolor{block body}{fg=navy,bg=mist}
+\setbeamercolor{block title alerted}{fg=white,bg=rust}
+\setbeamercolor{block body alerted}{fg=navy,bg=peach}
+\setbeamercolor{footline}{fg=ink}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.4ex,dp=1.2ex,leftskip=0.6cm,rightskip=0.6cm]{frametitle}%
+    \usebeamerfont{frametitle}\insertframetitle\hfill\raisebox{-0.35ex}{\includegraphics[height=2.6ex]{figures/logo.jpeg}}%
+  \end{beamercolorbox}}
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox{%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1.2ex,leftskip=0.6cm,rightskip=0.6cm]{footline}%
+    \scriptsize Aditya Bharadwaj (2022IMT008) \quad\textbar\quad Edge-Aware Segmentation for Counting Overlapping Blood Cells\hfill\insertframenumber\,/\,\inserttotalframenumber
+  \end{beamercolorbox}}}
+\setlength{\leftmargini}{1.2em}
+
+\newcommand{\src}[1]{{\color{ink}\scriptsize[#1]}}
+\newcommand{\hl}[1]{{\color{rust}\textbf{#1}}}
+
+\title{Edge-Aware Segmentation for Counting\\Overlapping Blood Cells in Peripheral Smear Images}
+\subtitle{MTP Presentation 1: Problem, Base Method and Proposed Directions}
+\author{Aditya Bharadwaj \quad (2022IMT008)}
+\institute{Supervisor: Dr. Sunil Kumar\\Department of Information Technology\\ABV-Indian Institute of Information Technology and Management Gwalior}
+\date{October 2026}
+
+\begin{document}
+
+% ================================================================ 1
+\begin{frame}[plain]
+  \centering
+  \vspace{0.3cm}
+  \includegraphics[height=1.7cm]{figures/logo.jpeg}\\[0.4cm]
+  {\usebeamercolor[fg]{title}\Large\bfseries\inserttitle\par}
+  \vspace{0.25cm}
+  {\usebeamercolor[fg]{subtitle}\normalsize\insertsubtitle\par}
+  \vspace{0.5cm}
+  {\large\insertauthor\par}
+  \vspace{0.2cm}
+  {\small\color{ink}\insertinstitute\par}
+  \vspace{0.2cm}
+  {\small\color{ink}\insertdate}
+\end{frame}
+
+% ================================================================ 2
+\begin{frame}{Outline}
+  \begin{enumerate}\setlength\itemsep{0.6em}
+    \item Motivation and problem statement
+    \item Literature review and research gaps
+    \item Base method: EAU-Net, re-implementation and evaluation protocol
+    \item Results, baselines and ablations
+    \item Proposed directions with feasibility evidence
+    \item Objectives and plan for the remaining presentations
+  \end{enumerate}
+\end{frame}
+
+% ================================================================ 3
+\begin{frame}{Motivation}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.31\textwidth}
+    \begin{block}{Clinically central}
+      A Complete Blood Count reports RBC, WBC and platelet numbers; it underpins diagnosis of anaemia, infection and clotting disorders.
+    \end{block}
+    \column{0.31\textwidth}
+    \begin{block}{Manual review is slow}
+      Counting cells on a smear under a microscope is labour-intensive and varies between observers, especially in dense fields.
+    \end{block}
+    \column{0.31\textwidth}
+    \begin{block}{Images are accessible}
+      A camera on a microscope costs far less than a haematology analyser, which makes image-based counting attractive at the point of care.
+    \end{block}
+  \end{columns}
+  \vspace{0.6cm}
+  \centering\large The hard case: \hl{red cells that touch and overlap.}
+\end{frame}
+
+% ================================================================ 4
+\begin{frame}{Problem Statement}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.45\textwidth}
+    \centering
+    {\fontsize{40}{44}\selectfont\bfseries 13.5}\\[0.1cm]
+    annotated red cells per test image (TXL-PBC)\\[0.6cm]
+    {\fontsize{40}{44}\selectfont\bfseries\color{rust} 6.2}\\[0.1cm]
+    separate red-cell regions in a per-pixel mask:\\touching cells merge into one region
+    \column{0.52\textwidth}
+    \begin{alertblock}{Problem}
+      Given a peripheral blood smear image, count its RBCs, WBCs and platelets accurately, \textbf{including where red cells touch or overlap}, using training data annotated only with \textbf{bounding boxes}, and produce a mask for each cell.
+    \end{alertblock}
+    \vspace{0.3cm}
+    \small Counting regions misses more than half the red cells; detectors are usually judged by mAP, which does not measure the count.
+  \end{columns}
+\end{frame}
+
+% ================================================================ 5
+\begin{frame}{Literature Review: Six Families of Approaches}
+  \small
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
+    \toprule
+    \textbf{Family} & \textbf{Representative work} & \textbf{Limitation for dense counting} \\
+    \midrule
+    Classical processing & Otsu, watershed, morphology \src{Otsu 1979; Vincent \& Soille 1991} & Hand-tuned; fragile under stain changes \\
+    Object detection & Faster R-CNN, YOLO, RetinaNet \src{Ren 2017; Redmon 2016} & Count depends on a threshold mAP never tests; NMS can drop overlaps \\
+    Semantic segmentation & U-Net, Attention U-Net, DeepLab, SE \src{Ronneberger 2015; Oktay 2018} & Area losses merge touching cells \\
+    Boundary / instance & DCAN, HoVer-Net, StarDist, Cellpose \src{Chen 2016; Graham 2019} & Need pixel-level instance labels \\
+    Learning from boxes & GrabCut, BoxInst, SAM, BoxCell \src{Rother 2004; Kirillov 2023} & Shape bias, or untested for counting \\
+    Density counting & CSRNet \src{Li 2018} & Counts without cells, so no morphology \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ================================================================ 6
+\begin{frame}{Literature Review: Blood-Cell Work, 2019--2026}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.0cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{6.9cm}@{}}
+    \toprule
+    \textbf{Year} & \textbf{Work} & \textbf{Approach} \\
+    \midrule
+    2019 & Alam \& Islam & YOLO detection and counting on BCCD \\
+    2021 & Dra{\l}us \emph{et al.} & RetinaNet detection and counting \\
+    2023 & Guo \& Zhang; Wu \emph{et al.} (SDE-YOLO) & Improved YOLOv5 detectors \\
+    2023 & Bai \emph{et al.} & U-Net++ combined with YOLOv5 for counting \\
+    2024 & Benaissa \emph{et al.} & Multiclass segmentation for close, overlapping cells \\
+    2024 & Gan \emph{et al.} (TXL-PBC) & 1,260-image box dataset with detector baselines \\
+    2025 & Tyagi \emph{et al.} (BoxCell) & SAM pseudo-masks from box supervision \\
+    2026 & Kadivar \emph{et al.} & nnU-Net + watershed for overlapping sickle RBCs \\
+    2026 & Jain (EAU-Net) & Edge-aware attention U-Net + watershed on TXL-PBC \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ================================================================ 7
+\begin{frame}{Research Gaps}
+  \begin{itemize}\setlength\itemsep{0.55em}
+    \item[\hl{G1}] \textbf{Detector counts are rarely evaluated:} papers report mAP, yet counts hinge on an untuned confidence threshold, and NMS can drop overlapping cells
+    \item[\hl{G2}] \textbf{Segmentation merges touching cells:} boundary-aware methods come from histopathology, not blood smears
+    \item[\hl{G3}] \textbf{No pixel labels at scale:} blood datasets provide boxes; instance methods need masks; box-derived masks impose a fixed shape
+    \item[\hl{G4}] \textbf{Weak evaluation:} count error against annotated cells on held-out data, with uncertainty and bias, is rarely reported
+    \item[\hl{G5}] \textbf{Single-dataset results:} robustness to stain and scanner shift is rarely tested
+    \item[\hl{G6}] \textbf{No point-of-care deployment:} methods run on workstation GPUs, not on the low-cost devices that motivate them
+  \end{itemize}
+\end{frame}
+
+% ================================================================ 8
+\begin{frame}{Research Questions}
+  \begin{enumerate}\setlength\itemsep{0.8em}
+    \item How accurately can an edge-aware segmentation network trained on box-derived pseudo-masks count overlapping red cells, compared with segmentation without edge supervision and with a detector whose thresholds are tuned on held-out data?
+    \item Which components (edge supervision, counting stage, input resolution) account for the accuracy, and where does the remaining error come from?
+    \item Which direction offers the most headroom: better instance separation, better pseudo-masks, or robustness to unseen image sources?
+    \item Can colour normalisation or continual learning close the gap on unseen sources, and can the framework run on a phone with practical accuracy and speed?
+  \end{enumerate}
+\end{frame}
+
+% ================================================================ 8b
+\begin{frame}{Objectives}
+  \small
+  \renewcommand{\arraystretch}{1.3}
+  \centering
+  \begin{tabular}{@{}r>{\raggedright\arraybackslash}p{8.2cm}>{\raggedright\arraybackslash}p{4.4cm}@{}}
+    \toprule
+    & \textbf{Objective} & \textbf{Status} \\
+    \midrule
+    1 & Formulate counting from box-annotated smears with a held-out, count-based protocol & \hl{Done (this report)} \\
+    2 & Implement the base method (EAU-Net) with instance-aware edges and edge-guided counting & \hl{Done (this report)} \\
+    3 & Compare with segmentation and detection baselines; ablations & \hl{Done (this report)} \\
+    4 & Improve counting of overlapping cells: learned separation, SAM pseudo-masks & Presentations 2--3 \\
+    5 & Improve cross-dataset performance via colour normalisation or continual learning & Presentations 2--3 \\
+    6 & Develop a mobile application for the proposed framework & Presentation 4 \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ================================================================ 9
+\begin{frame}{Base Method: EAU-Net}
+  \centering
+  \begin{tikzpicture}[font=\footnotesize,
+      box/.style={draw=navy, thick, rounded corners=3pt, align=center, minimum height=1.25cm, text width=2.15cm, fill=white},
+      acc/.style={box, draw=rust, fill=peach},
+      arr/.style={-{Stealth[length=2mm]}, thick, rust}]
+    \node[box] (enc) {\textbf{Encoder}\\4 conv stages\\64--512 ch.};
+    \node[box, right=0.45cm of enc] (aw) {\textbf{AWARE}\\atrous $r{=}1,6,12,18$\\+ SE};
+    \node[box, right=0.45cm of aw] (dec) {\textbf{Decoder}\\attention gates\\on every skip};
+    \node[acc, right=0.45cm of dec] (heads) {\textbf{Two heads}\\4-class mask\\+ cell-edge map};
+    \node[box, right=0.45cm of heads] (ws) {\textbf{Watershed}\\split along edges,\\then count};
+    \draw[arr] (enc) -- (aw); \draw[arr] (aw) -- (dec); \draw[arr] (dec) -- (heads); \draw[arr] (heads) -- (ws);
+  \end{tikzpicture}
+  \vspace{0.4cm}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+    \begin{block}{Training without pixel labels (G3)}
+      Boxes become pseudo-masks: an ellipse per RBC box, GrabCut inside WBC and platelet boxes.
+    \end{block}
+    \column{0.48\textwidth}
+    \begin{block}{Separating touching cells (G1, G2)}
+      The edge head learns cell borders (as DCAN does for glands); the watershed uses them instead of NMS.
+    \end{block}
+  \end{columns}
+  \vfill
+  {\scriptsize\color{ink} EAU-Net architecture and hybrid pseudo-masks: L. Jain, M.Tech project report, ABV-IIITM Gwalior, 2026 (unpublished).}
+\end{frame}
+
+% ================================================================ 10
+\begin{frame}{Pseudo-Masks, Edge Targets and Loss}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}
+    \textbf{Pseudo-masks from boxes}
+    \begin{itemize}\small
+      \item RBC: filled ellipse $\frac{(x-h)^2}{a^2}+\frac{(y-k)^2}{b^2}\le 1$
+      \item WBC, platelet: GrabCut inside the box
+      \item A \hl{per-cell instance map} is stored alongside the class map
+    \end{itemize}
+    \vspace{0.2cm}
+    \textbf{Instance-aware edge target}
+    \[ Y_e = \big[(Y_{\mathrm{inst}}\oplus S)\neq(Y_{\mathrm{inst}}\ominus S)\big] \]
+    {\small On the class map two touching RBCs share one label, so their seam does not exist; on the instance map it does.}
+    \column{0.46\textwidth}
+    \textbf{Composite loss}
+    \[ \mathcal{L} = \mathcal{L}_{\mathrm{CE}} + \mathcal{L}_{\mathrm{Dice}} + \mathcal{L}^{w_+=10}_{\mathrm{BCE}}(\hat{Y}_e, Y_e) \]
+    \begin{itemize}\small
+      \item Both heads read the last decoder features $D_1$, so the edge loss shapes the shared network
+      \item Dice over the three foreground classes
+      \item Boundary pixels up-weighted $\times10$
+      \item 8-fold test-time augmentation at inference
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 11
+\begin{frame}{Edge-Guided Counting}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.56\textwidth}
+    \begin{algorithmic}[1]\small
+      \Require class mask $M$, edge prob.\ $P_e$; $\tau_e,\rho,A_{\min}$
+      \State $M' \gets M \wedge (P_e < \tau_e)$ \Comment{cut along edges}
+      \State open $M'$; drop components $< A_{\min}$
+      \State $D \gets$ distance transform of $M'$
+      \For{each component $C$ of $M'$}
+        \State peaks $\gets \{D \ge \rho \max_C D\}$
+      \EndFor
+      \State \Return number of peak regions
+    \end{algorithmic}
+    \column{0.4\textwidth}
+    \begin{itemize}\small\setlength\itemsep{0.4em}
+      \item Removing edges lets predicted seams split touching cells
+      \item Peaks are relative to \emph{each} blob, not the whole image
+      \item The minimum area drops slivers the edge map cuts from borders
+      \item $\tau_e,\rho,A_{\min}$ tuned \hl{per class on validation}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 12
+\begin{frame}{What This Project Adds}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.38\textwidth}
+    \begin{block}{Prior work (Jain, 2026)}
+      \begin{itemize}\small
+        \item EAU-Net architecture design
+        \item Hybrid ellipse / GrabCut pseudo-masks
+        \item Watershed counting on TXL-PBC
+      \end{itemize}
+    \end{block}
+    \column{0.58\textwidth}
+    \begin{alertblock}{This work}
+      \begin{itemize}\small
+        \item Re-implemented to its specification; the edge head shapes the shared features
+        \item Edge targets from per-cell maps: seams between touching RBCs are labelled
+        \item Held-out protocol: tune on validation, report on test, count against boxes
+        \item Counting fix that stops over-splitting; ablations; four baselines
+        \item Verified literature review; three directions with feasibility checks
+      \end{itemize}
+    \end{alertblock}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 13
+\begin{frame}{Evaluation Protocol (G4)}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+    \begin{block}{Split hygiene}
+      TXL-PBC: 882 train / 252 validation / 126 test. No augmentation at evaluation.
+    \end{block}
+    \begin{block}{Count against annotated cells}
+      Ground truth = number of boxes per image, not regions in a pseudo-mask.
+    \end{block}
+    \column{0.48\textwidth}
+    \begin{block}{Tune on validation, report on test}
+      Counting thresholds and checkpoint choice use validation only; test is scored once.
+    \end{block}
+    \begin{block}{Uncertainty and bias}
+      Bootstrap 95\% CIs (2,000 resamples); signed bias separates under- from over-counting.
+    \end{block}
+  \end{columns}
+  \vspace{0.3cm}
+  \[ \mathrm{MAE}_k = \tfrac{1}{|\mathcal{T}|}\textstyle\sum_{I}|\hat{n}_k(I)-n_k(I)|, \qquad \mathrm{Bias}_k = \tfrac{1}{|\mathcal{T}|}\textstyle\sum_{I}(\hat{n}_k(I)-n_k(I)) \]
+\end{frame}
+
+% ================================================================ 14
+\begin{frame}{Results: TXL-PBC Test Set (126 images)}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \centering
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    \textbf{Model} & \textbf{RBC MAE [95\% CI]} & \textbf{Bias} & \textbf{WBC} & \textbf{PLT} & \textbf{mIoU} \\
+    \midrule
+    U-Net & 3.10 [2.57, 3.66] & $-2.79$ & 0.11 & 0.06 & 0.809 \\
+    EAU-Net, original implementation & 3.81 [3.18, 4.41] & $-3.78$ & 0.13 & 0.06 & 0.824 \\
+    YOLOv8s, default threshold & 3.52 & $+3.37$ & 0.02 & 0.10 & -- \\
+    YOLOv8s, threshold tuned on val & 1.36 & $+0.44$ & 0.02 & 0.05 & -- \\
+    \rowcolor{peach}\textbf{EAU-Net, this work} & \textbf{1.12} [0.86, 1.44] & $\mathbf{+0.10}$ & 0.07 & \textbf{0.03} & 0.823 \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.35cm}
+  \begin{itemize}\small
+    \item \textbf{Same mIoU as the original, 3.4$\times$ lower RBC error}: segmentation quality alone does not give good counts
+    \item Against a tuned detector the gap is 0.23 [$-0.09$, 0.51], \textbf{not significant}; only EAU-Net also outputs each cell's shape
+  \end{itemize}
+  {\scriptsize\color{ink} Mean cells per image: RBC 13.5, WBC 1.06, PLT 0.39. mIoU against pseudo-masks. YOLOv8s mAP$_{50}$ = 0.986.}
+\end{frame}
+
+% ================================================================ 15
+\begin{frame}{A Detector's Count Hinges on One Threshold}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.6\textwidth}
+    \includegraphics[width=\textwidth]{figures/yolo_conf_sensitivity.jpg}
+    \column{0.37\textwidth}
+    \begin{itemize}\small\setlength\itemsep{0.5em}
+      \item Same model, \textbf{mAP$_{50}$ 0.986} at every threshold
+      \item At the default (0.25) it over-counts by \hl{3.4 RBCs per image}
+      \item The NMS overlap threshold mattered little: val RBC error 1.19--1.25 across IoU 0.3--0.9
+      \item Lesson: report count error with thresholds tuned on validation, never mAP alone
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 16
+\begin{frame}{Ablations}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.5\textwidth}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{@{}lrr@{}}
+      \toprule
+      \textbf{Variant} & \textbf{RBC MAE} & \textbf{mIoU} \\
+      \midrule
+      Full method, $256^2$ & \textbf{1.12} & 0.823 \\
+      Without edge loss & 3.27 & 0.735 \\
+      Without minimum-area filter & 2.49 & 0.823 \\
+      Input $512^2$ & 1.21 & 0.815 \\
+      \bottomrule
+    \end{tabular}
+    \vspace{0.3cm}
+    \begin{itemize}\small
+      \item \textbf{Edge supervision is the key component}
+      \item Slivers cut by the edge map were counted as cells: a per-class minimum area fixes it without retraining
+      \item Resolution is not the bottleneck
+    \end{itemize}
+    \column{0.47\textwidth}
+    \includegraphics[width=\textwidth]{figures/fragment_filter.jpg}\\
+    {\scriptsize\color{ink} Without vs with the minimum-area filter: 36 vs 21 RBCs counted, 19 annotated.}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 17
+\begin{frame}{Qualitative Results and Error by Source}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.42\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.76\textheight,keepaspectratio]{figures/qualitative_v8.jpg}
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item Edge map traces borders inside dense clusters (middle column)
+      \item Counts shown as predicted / annotated (right column)
+      \item Errors: lobed WBC nuclei split in two; duplicated boxes in the dataset (bottom row)
+    \end{itemize}
+    \vspace{0.2cm}
+    \small
+    \begin{tabular}{@{}lrr@{}}
+      \toprule
+      \textbf{Source} & \textbf{RBCs/img} & \textbf{RBC MAE} \\
+      \midrule
+      BCDD (densest) & 16.4 & 2.93 \\
+      BCCD & 20.9 & 1.28 \\
+      PBC & 12.7 & 0.96 \\
+      Raabin-WBC & 10.4 & 0.66 \\
+      \bottomrule
+    \end{tabular}\\[0.1cm]
+    {\scriptsize\color{ink} Error rises with overlap; per-source sets are small (14--50 images).}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 18
+\begin{frame}{Proposed Directions}
+  \footnotesize
+  \begin{columns}[T,onlytextwidth]
+    \column{0.485\textwidth}
+    \begin{alertblock}{P1 · G2: Learned instance separation}
+      Replace the tuned watershed with a StarDist- or Cellpose-style head.
+      \textbf{Evidence:} with label-derived borders the counter reaches \textbf{0.11} RBC MAE (val), vs about 1.1 with predicted ones.
+    \end{alertblock}
+    \begin{alertblock}{P3 · G5: Cross-dataset performance}
+      \textbf{Colour normalisation} (Reinhard, Macenko) or \textbf{continual learning} (EWC, LwF) for new sites.
+      \textbf{Evidence:} on an unseen source, RBC error rises from \textbf{1.87 to 3.29}; platelets from 0.11 to 0.72.
+    \end{alertblock}
+    \column{0.485\textwidth}
+    \begin{alertblock}{P2 · G3: Better pseudo-masks}
+      Box-prompted SAM masks for RBCs instead of fixed ellipses, which suits non-round cells.
+      \textbf{Evidence:} SAM outlines sit on stronger image edges for \textbf{96.5\%} of 886 RBCs.
+    \end{alertblock}
+    \begin{alertblock}{P4 · G6: Mobile application}
+      Phone app: smear image in, counts and cell overlay out. Compress the 42M-parameter model (half width $\approx$10.5M, INT8) and run counting on-device.
+      \textbf{Measured by:} count error after compression, latency, memory.
+    \end{alertblock}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 19
+\begin{frame}{Feasibility of P2: SAM Pseudo-Masks}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.42\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.76\textheight,keepaspectratio]{figures/sam_vs_ellipse.jpg}
+    \column{0.55\textwidth}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{@{}lrr@{}}
+      \toprule
+      \textbf{RBCs, 60 val images} & \textbf{Ellipse} & \textbf{SAM} \\
+      \midrule
+      Edge strength on outline & 1.33 & \textbf{2.43} \\
+      Cells better aligned & 3.5\% & \textbf{96.5\%} \\
+      Time per image & $\approx$0\,s & 1.0\,s \\
+      \bottomrule
+    \end{tabular}
+    \vspace{0.3cm}
+    \begin{itemize}\small
+      \item Edge strength = mean gradient on the outline / image mean (no pixel labels needed)
+      \item SAM follows non-round cells and keeps touching cells apart
+      \item WBCs mixed: keep GrabCut there
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 20
+\begin{frame}{Feasibility of P3: Leave One Source Out}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}
+    \begin{block}{Setup}
+      TXL-PBC merges four sources. Train without every BCCD-derived image, then count on all 160 of them: a real shift in scanner, stain and preparation.
+    \end{block}
+    \small Why not BCCD directly? TXL-PBC already contains 160 of BCCD's 364 images; the other 204 were excluded for focus or annotation problems.
+    \column{0.48\textwidth}
+    \small
+    \renewcommand{\arraystretch}{1.25}
+    \begin{tabular}{@{}lrr@{}}
+      \toprule
+      \textbf{160 BCCD images} & \textbf{Unseen} & \textbf{Seen} \\
+      \midrule
+      RBC MAE & \textbf{3.29} & 1.87 \\
+      95\% CI & [2.94, 3.64] & [1.62, 2.13] \\
+      RBC bias & $-3.14$ & $-1.43$ \\
+      Platelet MAE & \textbf{0.72} & 0.11 \\
+      mIoU & 0.615 & 0.816 \\
+      \bottomrule
+    \end{tabular}\\[0.2cm]
+    {\scriptsize\color{ink} The ``seen'' model trained on 101 of these images, so part of its advantage is familiarity.}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 21
+\begin{frame}{Plan for the Remaining Presentations}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.31\textwidth}
+    \begin{block}{Presentation 2}
+      \small
+      \begin{itemize}
+        \item SAM pseudo-masks for RBCs (P2)
+        \item Colour normalisation on leave-one-source-out splits (P3)
+        \item Small hand-annotated check set
+      \end{itemize}
+    \end{block}
+    \column{0.31\textwidth}
+    \begin{block}{Presentation 3}
+      \small
+      \begin{itemize}
+        \item StarDist / Cellpose-style head (P1)
+        \item Continual learning across sources (P3)
+        \item Multi-seed runs with CIs
+      \end{itemize}
+    \end{block}
+    \column{0.31\textwidth}
+    \begin{block}{Presentation 4}
+      \small
+      \begin{itemize}
+        \item Mobile application (P4): compression, on-device inference
+        \item On-phone accuracy and latency
+        \item Final comparison and thesis
+      \end{itemize}
+    \end{block}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 22
+\begin{frame}{Conclusions}
+  \begin{itemize}\setlength\itemsep{0.6em}
+    \item Counting overlapping blood cells from box-annotated smears, measured by \textbf{count error on held-out data}
+    \item EAU-Net with instance-aware edges reaches \hl{RBC MAE 1.12} [0.86, 1.44] with bias $+0.10$; WBC 0.07, platelets 0.03
+    \item \textbf{Edge supervision is decisive}: 3.27 without it, 3.10 for a plain U-Net
+    \item A detector matches it only with a tuned threshold (1.36) and gives no cell shapes; mAP alone hides a 3.4-cell error
+    \item Next: learned separation and SAM pseudo-masks; cross-dataset performance via colour normalisation or continual learning; a mobile application
+  \end{itemize}
+\end{frame}
+
+% ================================================================ 23
+\begin{frame}{Key References}
+  \scriptsize
+  \begin{columns}[T,onlytextwidth]
+    \column{0.49\textwidth}
+    \begin{itemize}\setlength\itemsep{0.15em}
+      \item[] L. Gan, X. Li, X. Wang, TXL-PBC dataset, arXiv:2407.13214, 2024
+      \item[] L. Jain, EAU-Net, M.Tech report, ABV-IIITM Gwalior, 2026
+      \item[] L. Vincent, P. Soille, Watersheds in digital spaces, IEEE TPAMI, 1991
+      \item[] J. Redmon \emph{et al.}, You only look once, CVPR, 2016
+      \item[] N. Bodla \emph{et al.}, Soft-NMS, ICCV, 2017
+      \item[] O. Ronneberger \emph{et al.}, U-Net, MICCAI, 2015
+      \item[] O. Oktay \emph{et al.}, Attention U-Net, MIDL, 2018
+      \item[] L.-C. Chen \emph{et al.}, DeepLab, IEEE TPAMI, 2018
+      \item[] J. Hu \emph{et al.}, Squeeze-and-Excitation Networks, CVPR, 2018
+      \item[] M. M. Alam, M. T. Islam, Healthcare Technology Letters, 2019
+    \end{itemize}
+    \column{0.49\textwidth}
+    \begin{itemize}\setlength\itemsep{0.15em}
+      \item[] H. Chen \emph{et al.}, DCAN, CVPR, 2016
+      \item[] S. Graham \emph{et al.}, HoVer-Net, Medical Image Analysis, 2019
+      \item[] U. Schmidt \emph{et al.}, StarDist, MICCAI, 2018
+      \item[] C. Stringer \emph{et al.}, Cellpose, Nature Methods, 2021
+      \item[] C. Rother \emph{et al.}, GrabCut, ACM TOG, 2004
+      \item[] A. Kirillov \emph{et al.}, Segment Anything, ICCV, 2023
+      \item[] A. K. Tyagi \emph{et al.}, BoxCell, Scientific Reports, 2025
+      \item[] N. Kadivar \emph{et al.}, arXiv:2601.17703, 2026
+      \item[] Y. Ganin \emph{et al.}, DANN, JMLR, 2016
+      \item[] Full verified list (38 references) in the project report
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ 24
+\begin{frame}[plain]
+  \centering
+  \vspace{1.6cm}
+  {\Huge\bfseries Thank you}\\[0.6cm]
+  {\large RBC count error 1.12 per image on held-out data,\\with three directions to push it lower.}\\[0.6cm]
+  {\color{rust}\large Questions welcome}
+\end{frame}
+
+\end{document}

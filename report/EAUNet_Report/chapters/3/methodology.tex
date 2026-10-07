@@ -1,0 +1,108 @@
+\noindent The method turns bounding boxes into training masks, trains an edge-aware segmentation network on them, and counts cells by splitting each class mask along the predicted edges (Figure~\ref{fig:pipeline}). Every setting that affects the count is chosen on the validation split, and the test split is used once.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    box/.style={draw, rounded corners=3pt, align=center, minimum height=1.35cm, text width=3.3cm, fill=white},
+    acc/.style={box, draw=orange!70!black, fill=orange!8, thick},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, gray!70!black},
+    lab/.style={font=\scriptsize, text=gray!40!black}]
+  \node[box] (box) {\textbf{Box annotations}\\[1pt]{\footnotesize TXL-PBC: RBC, WBC, platelet}};
+  \node[box, right=0.7cm of box] (pm) {\textbf{Pseudo-masks}\\[1pt]{\footnotesize Ellipse (RBC), GrabCut (WBC, PLT); semantic + instance maps}};
+  \node[acc, right=0.9cm of pm] (net) {\textbf{EAU-Net}\\[1pt]{\footnotesize Attention U-Net, AWARE block, mask head + edge head}};
+  \node[box, below=1.1cm of net] (tta) {\textbf{8-fold TTA}\\[1pt]{\footnotesize Average class and edge probabilities}};
+  \node[acc, left=0.7cm of tta] (ws) {\textbf{Edge-guided watershed}\\[1pt]{\footnotesize Remove edges, per-blob peaks, drop fragments}};
+  \node[box, left=0.7cm of ws] (cnt) {\textbf{Counts and masks}\\[1pt]{\footnotesize RBC, WBC, platelet per image}};
+  \draw[arr] (box) -- (pm);
+  \draw[arr] (pm) -- node[below, lab, yshift=-2pt] {train} (net);
+  \draw[arr] (net) -- (tta);
+  \draw[arr] (tta) -- (ws);
+  \draw[arr] (ws) -- (cnt);
+\end{tikzpicture}
+\caption[Overview of the pipeline]{Overview of the pipeline. Boxes become pseudo-masks with per-cell instance maps; the network predicts class masks and cell edges; the counting stage splits each class mask along the edges. Highlighted: the learned model and the counting stage.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Problem Formulation}\label{sec:m_formulation}
+\noindent Let $I$ be a smear image with $K=3$ cell classes (RBC, WBC, platelet) and let $B_k(I)$ be its set of annotated boxes of class $k$. The ground-truth count is $n_k(I) = |B_k(I)|$, one cell per box. A method outputs predicted counts $\hat{n}_k(I)$. Over a test set $\mathcal{T}$, the primary metric is the count mean absolute error, reported with the signed bias that separates under- from over-counting:
+\begin{equation}
+\MAE_k = \frac{1}{|\mathcal{T}|}\sum_{I\in\mathcal{T}} \big|\hat{n}_k(I) - n_k(I)\big|, \qquad
+\mathrm{Bias}_k = \frac{1}{|\mathcal{T}|}\sum_{I\in\mathcal{T}} \big(\hat{n}_k(I) - n_k(I)\big).
+\end{equation}
+\noindent Segmentation quality is reported as per-class Dice and IoU against the pseudo-masks, averaged over images, and as their mean over the three classes (mDice, mIoU). Because pseudo-masks are not true pixel labels, count error is the primary metric.
+
+\section{Base Method: EAU-Net}\label{sec:m_model}
+\noindent EAU-Net~\cite{lokesh2026eaunet} is a four-stage encoder--decoder in the U-Net family~\cite{ronneberger2015unet}. Each stage applies two $3\times3$ convolutions with batch normalisation and ReLU; channel widths double from 64 to 512 in the encoder and reach 1024 at the bottleneck (42.0M parameters at $256\times256$ input).
+
+\noindent \textbf{AWARE bottleneck.} The bottleneck features $X$ pass through four parallel $3\times3$ atrous convolutions~\cite{chen2018deeplab} with dilation rates $r\in\{1,6,12,18\}$, each followed by BN and ReLU. Their outputs are concatenated, fused by a $1\times1$ convolution, and recalibrated by Squeeze-and-Excitation~\cite{hu2018senet}:
+\begin{equation}
+F = \phi_{1\times1}\big([\,B_1(X);\,B_6(X);\,B_{12}(X);\,B_{18}(X)\,]\big), \qquad
+\tilde{F} = \sigma\!\big(W_2\,\delta(W_1\,\mathrm{GAP}(F))\big)\odot F,
+\end{equation}
+where $\mathrm{GAP}$ is global average pooling, $\delta$ is ReLU, $\sigma$ the sigmoid and $W_1, W_2$ a bottleneck of reduction ratio 16.
+
+\noindent \textbf{Attention gates.} Each skip connection $E_l$ is filtered by an additive attention gate~\cite{oktay2018attention} driven by the upsampled decoder signal $G_l$: $\alpha_l = \sigma\big(\psi^\top \delta(W_E E_l + W_G G_l)\big)$ and $\hat{E}_l = \alpha_l\odot E_l$, which suppresses plasma background before the features are concatenated in the decoder.
+
+\noindent \textbf{Two heads.} The final decoder features $D_1$ feed a $1\times1$ segmentation head with four outputs (background, RBC, WBC, platelet) and an edge head ($3\times3$ convolution to 32 channels, BN, ReLU, $1\times1$ convolution to one channel) that predicts the probability that a pixel lies on a cell boundary. Because both heads read the shared features $D_1$, the edge loss shapes the whole encoder and decoder, as in DCAN~\cite{chen2016dcan}.
+
+\noindent \textbf{Loss.} Training minimises a composite loss over the class map $Y$ and edge map $Y_e$:
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\mathrm{CE}}(\hat{Y},Y) + \mathcal{L}_{\mathrm{Dice}}(\hat{Y},Y) + \mathcal{L}_{\mathrm{BCE}}^{w_+}(\hat{Y}_e,Y_e),
+\end{equation}
+where the Dice term averages the three foreground classes over the whole batch, and the edge term is binary cross-entropy with positive-class weight $w_+=10$ to offset the rarity of boundary pixels.
+
+\noindent \textbf{Implementation note.} The method was re-implemented to the specification above. Two details differ from the original implementation~\cite{lokesh2026eaunet}, which attaches the edge head to the input image and derives edge targets from the class map; their effect is measured in Chapter~\ref{chap:results}.
+
+\section{Pseudo-Masks and Instance-Aware Edge Targets}\label{sec:m_pseudo}
+\noindent Each box with centre $(h,k)$ and half-sizes $(a,b)$ becomes a mask region. RBCs, which are close to round, become the filled ellipse
+\begin{equation}
+\frac{(x-h)^2}{a^2} + \frac{(y-k)^2}{b^2} \le 1,
+\end{equation}
+while WBCs and platelets, whose shapes vary more, are segmented by GrabCut~\cite{rother2004grabcut} inside the box (run on a cropped region of interest with a fixed random seed; the ellipse is the fallback). Regions are painted in the order RBC, WBC, platelet so that small platelets are not covered.
+
+\noindent Besides the class map $Y$, a per-cell instance map $Y_{\mathrm{inst}}$ is written with one identifier per box. The edge target is the morphological gradient of the \emph{instance} map with a $3\times3$ disk $S$:
+\begin{equation}
+Y_e = \big[\,(Y_{\mathrm{inst}}\oplus S) \neq (Y_{\mathrm{inst}}\ominus S)\,\big].
+\end{equation}
+On the class map, two touching red cells share one label and the boundary between them does not exist; on the instance map they have different identifiers, so their seam is labelled. Edge targets are computed after data augmentation, so they stay aligned with the augmented image.
+
+\section{Edge-Guided Counting}\label{sec:m_counting}
+\noindent At test time the class and edge probabilities are averaged over the eight flips and rotations of the image (8-fold test-time augmentation), and each class mask is split into cells by Algorithm~\ref{alg:count}. Three parameters per class -- the edge cutoff $\tau_e$, the peak fraction $\rho$ and the minimum fragment area $A_{\min}$ -- are chosen by grid search on the validation split.
+
+\begin{algorithm}[!htb]
+\caption{Edge-guided counting for one class}
+\label{alg:count}
+\begin{algorithmic}[1]
+\Require class mask $M$, edge probability $P_e$, parameters $\tau_e, \rho, A_{\min}$
+\State $M' \gets M \wedge (P_e < \tau_e)$ \Comment{cut the mask along predicted edges}
+\State $M' \gets \mathrm{open}(M')$; remove connected components of $M'$ smaller than $A_{\min}$
+\State $D \gets$ Euclidean distance transform of $M'$
+\For{each connected component $C$ of $M'$}
+    \State mark pixels of $C$ with $D \ge \rho \cdot \max_{C} D$ as peak pixels
+\EndFor
+\State \Return number of connected peak regions \Comment{markers also seed a watershed for per-cell masks}
+\end{algorithmic}
+\end{algorithm}
+
+\noindent Removing predicted edges lets seams split touching cells. Taking the peak threshold relative to each component, rather than to the whole image, stops one large cluster from setting the threshold for every cell. The minimum area discards thin slivers that the edge map can cut from a cell's border, which would otherwise be counted as cells (Section~\ref{sec:r_ablation}).
+
+\section{Evaluation Protocol}\label{sec:m_protocol}
+\noindent The protocol addresses gap G4 and is applied identically to every model in Chapter~\ref{chap:results}:
+\begin{itemize}
+    \item \textbf{Split hygiene.} TXL-PBC is used with its 882/252/126 train/validation/test split. No augmentation is applied at evaluation.
+    \item \textbf{Tune on validation, report on test.} Counting parameters (or a detector's confidence and NMS thresholds) and the choice of checkpoint use the validation split only; the test split is scored once.
+    \item \textbf{Count against annotated cells.} Ground truth is the number of boxes per image, not the number of connected regions in a pseudo-mask.
+    \item \textbf{Uncertainty.} 95\% confidence intervals come from 2,000 bootstrap resamples of test images; differences between two models use a paired bootstrap.
+\end{itemize}
+
+\section{Proposed Directions}\label{sec:m_proposed}
+\noindent Four directions are proposed for the remaining work, each targeting a gap. P1--P3 are supported by the feasibility studies in Section~\ref{sec:r_feasibility}; P4 is the engineering objective of the final phase.
+
+\noindent \textbf{P1 -- Learned instance separation (G2).} Replace the tuned watershed with a learned instance representation, such as StarDist's star-convex distances~\cite{schmidt2018stardist} or Cellpose's gradient flows~\cite{stringer2021cellpose}, whose targets can be computed from the box-derived instance maps. The network would then be trained directly for separating cells rather than relying on hand-set counting parameters.
+
+\noindent \textbf{P2 -- Better pseudo-masks (G3).} Replace the RBC ellipses with masks from SAM~\cite{kirillov2023sam} prompted by each annotated box, as BoxCell~\cite{tyagi2025boxcell} does for other cell types. Ellipses cannot represent non-round cells, such as sickle cells, and overlap their neighbours; SAM outlines follow the visible membrane.
+
+\noindent \textbf{P3 -- Cross-dataset performance (G5).} TXL-PBC combines four sources with different stains and acquisition, and Section~\ref{sec:r_feasibility} shows a large accuracy drop on an unseen source. Two routes will be compared. \emph{Colour normalisation} maps every training and test image to a reference stain appearance, using Reinhard colour transfer~\cite{reinhard2001color} or stain-vector methods~\cite{macenko2009,vahadane2016}; it needs no retraining when a new laboratory is added. \emph{Continual learning} fine-tunes the model on a small labelled set from each new site while regularising it to retain earlier sources, using elastic weight consolidation~\cite{kirkpatrick2017ewc} or learning without forgetting~\cite{li2018lwf}. Both are evaluated with leave-one-source-out splits and on external datasets, reporting accuracy on the new source and on the earlier ones.
+
+\noindent \textbf{P4 -- Mobile application (G6).} The framework will be packaged as a mobile application that takes a smear image from a phone camera on a microscope and returns cell counts with an overlay of the separated cells. The 42.0M-parameter model must be compressed: the half-width variant (about 10.5M parameters), INT8 quantisation~\cite{jacob2018quant} and export to an on-device runtime, with the counting stage running on the phone. The app will be evaluated on count error after compression, inference time and memory on a mid-range phone, and robustness to phone-camera images, which links it to P3.

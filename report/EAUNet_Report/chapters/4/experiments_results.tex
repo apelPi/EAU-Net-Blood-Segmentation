@@ -1,0 +1,205 @@
+\section{Experimental Setup}\label{sec:r_setup}
+\noindent All experiments use TXL-PBC~\cite{gan2024txlpbc} and the protocol of Section~\ref{sec:m_protocol}. Table~\ref{tab:setup} lists the configuration. The test split has on average 13.48 RBCs, 1.06 WBCs and 0.39 platelets per image.
+
+\begin{table}[!htb]
+\caption{Experimental setup}
+\label{tab:setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{4.2cm}|L{9.8cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Dataset & TXL-PBC: 1,260 images, 18,143 boxes; split 882 / 252 / 126 \\ \hline
+Input & Resized to $256\times256$, ImageNet normalisation \\ \hline
+Augmentation (train) & Affine ($\pm$5\% shift, $\pm$5\% scale, $\pm$15$^\circ$), horizontal/vertical flips, 90$^\circ$ rotations, brightness/contrast, elastic \\ \hline
+Optimisation & Adam, learning rate $10^{-4}$, cosine schedule, 50 epochs, batch 4, mixed precision \\ \hline
+Checkpoint selection & Lowest summed validation count MAE over the three classes \\ \hline
+Inference & 8-fold test-time augmentation; counting parameters tuned per class on validation \\ \hline
+Hardware and software & NVIDIA RTX 2050 (4\,GB), PyTorch 2.14 with CUDA 12.6; about 78\,s per epoch \\ \hline
+Detector baseline & YOLOv8s~\cite{jocher2023yolov8}, COCO-pretrained, $640\times640$, 50 epochs, batch 8 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Comparison with Baselines}\label{sec:r_main}
+\noindent Table~\ref{tab:main} compares the method with four baselines evaluated under the same protocol: a plain U-Net (no AWARE block, no attention gates, no edge loss); the original EAU-Net implementation~\cite{lokesh2026eaunet}, retrained from its code with its own counting and 3-fold TTA; and YOLOv8s at its default thresholds and with thresholds tuned on validation.
+
+\begin{table}[!htb]
+\caption{Counting and segmentation results on the TXL-PBC test set (126 images)}
+\label{tab:main}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.9cm}|R{3.1cm}|R{1.1cm}|R{1.1cm}|R{1.1cm}|R{1.6cm}|}
+\hline
+\textbf{Model} & \textbf{RBC MAE [95\% CI]} & \textbf{Bias} & \textbf{WBC MAE} & \textbf{PLT MAE} & \textbf{mIoU} \\
+\hline\hline
+U-Net & 3.10 [2.57, 3.66] & $-2.79$ & 0.111 & 0.056 & 0.809 \\ \hline
+EAU-Net, original implementation & 3.81 [3.18, 4.41] & $-3.78$ & 0.127 & 0.063 & 0.824 \\ \hline
+YOLOv8s, default thresholds & 3.52 & $+3.37$ & 0.016 & 0.095 & mAP$_{50}$ 0.986 \\ \hline
+YOLOv8s, thresholds tuned on val & 1.36 & $+0.44$ & 0.016 & 0.048 & mAP$_{50}$ 0.986 \\ \hline
+\textbf{EAU-Net (this work)} & \textbf{1.12 [0.86, 1.44]} & $\mathbf{+0.10}$ & 0.071 & \textbf{0.032} & 0.823 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\noindent Three results stand out. First, the method counts red cells with an error of 1.12 per image, about 8\% of the mean, with almost no bias; WBC and platelet counts are nearly exact. Second, segmentation quality alone does not determine counting: the original implementation reaches the same mIoU (0.824 against 0.823) but undercounts by 3.8 red cells per image, and the plain U-Net undercounts by 2.8. Third, a detector is a strong counting baseline once its thresholds are tuned: YOLOv8s reaches 1.36. The paired bootstrap difference between YOLOv8s and EAU-Net is 0.23 [$-$0.09, 0.51] RBCs per image, which is not significant at the 5\% level ($p\approx0.08$). EAU-Net is therefore at least as accurate as a tuned detector while also producing a mask for every cell, which a detector cannot provide.
+
+\noindent Figure~\ref{fig:yolo_conf} shows why mAP alone is misleading for counting. The same YOLOv8s model has a test mAP$_{50}$ of 0.986 at every threshold, but its RBC count error ranges from 5.6 at a confidence threshold of 0.05, through 3.5 at the default of 0.25, to 1.3 at 0.75--0.80, after which it undercounts sharply. On TXL-PBC the NMS overlap threshold mattered little: the validation RBC error stayed between 1.19 and 1.25 for IoU thresholds from 0.3 to 0.9.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.78\textwidth]{yolo_conf_sensitivity.jpg}
+\caption[Detector count error against confidence threshold]{YOLOv8s RBC count error on the test set against its confidence threshold (NMS IoU 0.7). Detection mAP$_{50}$ is 0.986 throughout; the dashed line marks EAU-Net (1.12).}
+\label{fig:yolo_conf}
+\end{figure}
+
+\section{Ablations and Error Analysis}\label{sec:r_ablation}
+\noindent Table~\ref{tab:ablation} isolates the components of the method. Removing the edge loss, with everything else unchanged, nearly triples the RBC error (3.27 against 1.12) and lowers mIoU, mainly through platelets. Edge supervision is therefore the component that makes counting work. The tuned counting parameters agree: they keep the edge map for RBCs ($\tau_e=0.5$) but switch it off for WBCs and platelets ($\tau_e=1.01$), so the edges matter where cells touch.
+
+\begin{table}[!htb]
+\caption{Ablations on the TXL-PBC test set}
+\label{tab:ablation}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{6.2cm}|R{2.3cm}|R{1.3cm}|R{1.3cm}|R{1.3cm}|}
+\hline
+\textbf{Variant} & \textbf{RBC MAE (bias)} & \textbf{WBC} & \textbf{PLT} & \textbf{mIoU} \\
+\hline\hline
+Full method, $256\times256$ & 1.12 ($+0.10$) & 0.071 & 0.032 & 0.823 \\ \hline
+Without edge loss & 3.27 ($-2.76$) & 0.167 & 0.071 & 0.735 \\ \hline
+Without minimum-area filter ($A_{\min}=8$\,px) & 2.49 ($+1.92$) & 1.151 & 0.079 & 0.823 \\ \hline
+Input $512\times512$, best validation checkpoint & 1.21 ($-0.41$) & 0.048 & 0.071 & 0.815 \\ \hline
+Input $512\times512$, last epoch & 1.16 ($-0.29$) & 0.087 & 0.095 & 0.809 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\noindent \textbf{Over-splitting and the minimum-area filter.} Without a size filter the trained model over-counted, by 1.9 RBCs and 1.1 WBCs per image. Inspection showed that the edge map does not cut whole cells in half; it shaves thin slivers off cell borders, each of which became a separate count (Figure~\ref{fig:fragment}). Discarding pieces smaller than a per-class minimum, chosen on validation (500\,px for RBCs, about a quarter of a median red cell at $256\times256$), removed this error without retraining.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.82\textwidth]{fragment_filter.jpg}
+\caption[Effect of the minimum-area filter]{The same test image counted without (left) and with (right) the minimum-area filter: 36 and 21 red cells, against 19 annotated. Colours mark separate counted instances.}
+\label{fig:fragment}
+\end{figure}
+
+\noindent \textbf{Input resolution.} At $256\times256$ the bottleneck is $16\times16$, so the $r=12$ and $r=18$ atrous branches see mostly padding. Doubling the input to $512\times512$ (batch 2 with 2-step gradient accumulation, so the effective batch size is unchanged) did not improve counting or segmentation (Table~\ref{tab:ablation}), so $256\times256$ is kept at about a quarter of the compute. The tuned RBC minimum area at 512 (2,600\,px, equivalent to 650\,px at 256) is close to the 256 value, which indicates that the filter reflects cell size rather than a resolution artefact.
+
+\noindent \textbf{Error by image source.} TXL-PBC merges four sources, and the RBC error grows with crowding (Table~\ref{tab:source}). BCDD, where cells overlap most, has only 2.9 connected red-cell regions per image for 16.4 annotated cells and the highest error. The per-source test sets are small, so these figures are indicative.
+
+\begin{table}[!htb]
+\caption{RBC count error by image source (test split)}
+\label{tab:source}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.0cm}|R{1.6cm}|R{2.4cm}|R{3.0cm}|}
+\hline
+\textbf{Source} & \textbf{Images} & \textbf{RBCs / image} & \textbf{RBC MAE [95\% CI]} \\
+\hline\hline
+BCDD & 14 & 16.4 & 2.93 [1.64, 4.64] \\ \hline
+BCCD & 18 & 20.9 & 1.28 [0.67, 1.94] \\ \hline
+PBC & 50 & 12.7 & 0.96 [0.56, 1.50] \\ \hline
+Raabin-WBC & 44 & 10.4 & 0.66 [0.46, 0.86] \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\noindent \textbf{Qualitative results and label noise.} Figure~\ref{fig:qualitative} shows test images from three sources. The predicted edge map traces borders inside dense clusters, which is what allows the counting stage to separate touching cells. Remaining errors include lobed WBC nuclei split into two and annotation noise: TXL-PBC contains 59 near-duplicate box pairs (same class, IoU $>0.8$) in six images, one of which is in the test set and accounts for 11 of the RBC errors. Excluding that image, the RBC MAE is 1.04; the reported figures keep it.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.86\textwidth]{qualitative_v8.jpg}
+\caption[Qualitative results on test images]{Test images from three sources (rows): input, predicted edge probability, and separated instances with counts shown as predicted / annotated. The bottom image contains duplicated annotations.}
+\label{fig:qualitative}
+\end{figure}
+
+\section{Feasibility of the Proposed Directions}\label{sec:r_feasibility}
+\noindent \textbf{P1 -- Learned instance separation.} Running the counting stage on validation images with label-derived class masks and edge maps, in place of predictions, gives an RBC MAE of 0.11, against 3.26 without edges and 6.70 for counting connected regions. The counting machinery is therefore sound when boundaries are right, and the remaining error lies in the predicted boundaries, which is what a learned instance representation would improve.
+
+\noindent \textbf{P2 -- SAM pseudo-masks.} MobileSAM~\cite{zhang2023mobilesam} was prompted with every annotated box in 60 validation images. Without pixel labels, mask quality was measured by edge alignment: the mean image gradient along a mask's outline divided by the image's mean gradient, which is high when the outline sits on a real cell membrane. Table~\ref{tab:sam} and Figure~\ref{fig:sam} summarise the comparison with the current pseudo-masks.
+
+\begin{table}[!htb]
+\caption{Box-prompted MobileSAM against the current pseudo-masks (60 validation images)}
+\label{tab:sam}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{2.5cm}|L{1.7cm}|R{2.2cm}|R{2.0cm}|R{2.2cm}|R{2.2cm}|}
+\hline
+\textbf{Class (cells)} & \textbf{Current mask} & \textbf{Alignment, current} & \textbf{Alignment, SAM} & \textbf{SAM better aligned} & \textbf{IoU, SAM vs current} \\
+\hline\hline
+RBC (886) & Ellipse & 1.33 & 2.43 & 96.5\% & 0.74 \\ \hline
+WBC (61) & GrabCut & 6.42 & 4.97 & 14.8\% & 0.81 \\ \hline
+Platelet (15) & GrabCut & 5.78 & 3.92 & 0\% & 0.68 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.78\textwidth]{sam_vs_ellipse.jpg}
+\caption[Current pseudo-masks against box-prompted MobileSAM]{Validation images (left), current pseudo-masks (middle) and box-prompted MobileSAM masks (right). SAM outlines follow non-round red cells and keep touching cells apart; ellipses overlap their neighbours.}
+\label{fig:sam}
+\end{figure}
+
+\noindent For red cells, SAM outlines sit on stronger edges for 96.5\% of cells and follow non-round shapes. For WBCs the measure favours GrabCut because the nucleus has the strongest edge, and visually each method sometimes captures only the nucleus or only the cell body. The proposal is therefore SAM masks for RBCs, keeping GrabCut for WBCs and platelets. MobileSAM takes about 1\,s per image on the RTX 2050, so pseudo-masks for the whole dataset take about 20 minutes.
+
+\noindent \textbf{P3 -- Robustness to unseen sources.} BCCD~\cite{bccd} cannot serve as an external test set, because TXL-PBC already contains 160 of its 364 images and the remainder were excluded for focus or annotation problems. Instead, the model was retrained without any BCCD-derived image (781 training images) and evaluated on all 160 BCCD-derived images, with counting parameters tuned on non-BCCD validation images (Table~\ref{tab:loso}). On the unseen source the RBC error rises by about 75\% with strong undercounting, and platelet counting largely fails. The comparison model saw 101 of these images in training, so part of the gap reflects familiarity, but it is large enough to motivate P3.
+
+\begin{table}[!htb]
+\caption{Leave-one-source-out evaluation on the 160 BCCD-derived images}
+\label{tab:loso}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{4.6cm}|R{2.8cm}|R{1.2cm}|R{1.2cm}|R{1.2cm}|R{1.2cm}|}
+\hline
+\textbf{Training data} & \textbf{RBC MAE [95\% CI]} & \textbf{Bias} & \textbf{WBC} & \textbf{PLT} & \textbf{mIoU} \\
+\hline\hline
+BCCD unseen & 3.29 [2.94, 3.64] & $-3.14$ & 0.069 & 0.719 & 0.615 \\ \hline
+BCCD seen (main model) & 1.87 [1.62, 2.13] & $-1.43$ & 0.044 & 0.113 & 0.816 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Discussion}\label{sec:r_discussion}
+\noindent The results answer the three research questions. On the first, edge-aware segmentation trained on box-derived pseudo-masks counts red cells with an error of 1.12 per image, about a third of that of segmentation without edge supervision, and at least as accurately as a detector with tuned thresholds, while also delivering per-cell masks. On the second, the edge loss is the essential component, the counting stage needs a fragment filter to avoid over-splitting, and input resolution is not a bottleneck. The remaining error concentrates in the densest images. On the third, the oracle experiment shows the largest headroom in instance separation (P1), and SAM masks are clearly better for red-cell shapes (P2). The fourth is open: an unseen source raises the error substantially, which colour normalisation or continual learning (P3) must reduce before the framework is deployed on phones (P4).
+
+\noindent Two findings qualify common claims in the literature. Detection mAP near 0.99 is compatible with a count error of several cells per image, depending on a threshold that mAP never tests, so count error should be reported alongside mAP. And on TXL-PBC the NMS overlap threshold was not what limited the detector, so the advantage of segmentation over detection here lies in per-cell shapes and lower bias rather than in a large difference in count error.
+
+\noindent The main limitations are that segmentation metrics are measured against pseudo-masks rather than true pixel labels; that the test set is small (126 images), so differences of a few tenths of a cell per image are within the uncertainty; and that each configuration was trained with a single seed.
+
+\section{Conclusions}\label{sec:c_conclusions}
+\noindent This mid-term work formulated blood cell counting from box-annotated smears as a counting problem with a held-out, count-based protocol, reviewed the literature and its gaps, and established EAU-Net as the base method. With instance-aware edge supervision and edge-guided counting, it reaches an RBC count error of 1.12 cells per image (95\% CI 0.86--1.44) on the TXL-PBC test set, with WBC and platelet counts nearly exact. Ablations show that edge supervision is the decisive component, and a detector baseline shows why counts, not mAP, must be reported. Feasibility studies support the proposed directions; the remaining work also targets cross-dataset performance through colour normalisation or continual learning, and a mobile application for point-of-care use.
+
+\section{Future Scope}\label{sec:c_future}
+\noindent The remaining work follows the four proposed directions, as listed in Table~\ref{tab:plan}. Each step is evaluated under the same protocol, with multiple seeds for the final comparisons.
+
+\begin{table}[!htb]
+\caption{Plan for the remaining work}
+\label{tab:plan}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{2.6cm}|L{5.4cm}|L{5.8cm}|}
+\hline
+\textbf{Phase} & \textbf{Work} & \textbf{Measured by} \\
+\hline\hline
+Presentation 2 & SAM pseudo-masks for RBCs (P2); colour normalisation on leave-one-source-out splits (P3) & Count MAE on test; unseen-source count error \\ \hline
+Presentation 3 & Learned instance separation (P1); continual learning across sources (P3) & Gap to the 0.11 oracle bound; accuracy on new and earlier sources \\ \hline
+Presentation 4 & Mobile application (P4): compression, on-device inference, app; final comparison & On-phone count error, latency and memory; final results and thesis \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}

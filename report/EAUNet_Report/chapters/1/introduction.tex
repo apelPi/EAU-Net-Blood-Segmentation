@@ -1,0 +1,36 @@
+\section{Background and Motivation}\label{sec:intro_background}
+\noindent A Complete Blood Count (CBC) reports the numbers of red blood cells (RBCs), white blood cells (WBCs) and platelets, and is among the most frequently ordered laboratory tests. Counting cells on a stained peripheral blood smear under a microscope is slow and varies between observers, while haematology analysers are expensive. Counting from smear images captured by a camera on a microscope is therefore attractive for low-cost and point-of-care settings. The difficulty is that red cells in a smear often touch and overlap, and a counting method must still separate them. Four observations motivate this project:
+\begin{enumerate}
+    \item \textbf{Touching cells merge.} A per-pixel segmentation of red cells joins touching cells into one region. On the TXL-PBC test set~\cite{gan2024txlpbc}, such regions number only 6.2 per image against 13.5 annotated red cells, so counting regions misses more than half the cells.
+    \item \textbf{Detectors dominate, but are judged by mAP.} Most blood-cell work uses object detectors~\cite{alam2019,dralus2021,guo2023,wu2023sde} and reports mean average precision (mAP). mAP measures localisation, not the number a clinician uses, and says nothing about how the count changes with the detector's thresholds.
+    \item \textbf{Datasets provide boxes, not masks.} Large blood-smear datasets such as TXL-PBC annotate each cell with a bounding box. Instance segmentation methods that separate touching cells~\cite{graham2019hovernet,schmidt2018stardist,stringer2021cellpose} need pixel-level labels that these datasets do not have.
+    \item \textbf{Boundary-aware learning works elsewhere.} Contour-aware networks separate touching glands and nuclei in histopathology~\cite{chen2016dcan,graham2019hovernet}, which suggests that explicit boundary supervision could do the same for red cells if boundary labels can be derived from boxes.
+\end{enumerate}
+\noindent The project adopts the Edge-Aware Attention U-Net (EAU-Net)~\cite{lokesh2026eaunet} as its base method. EAU-Net combines an attention U-Net with a multi-scale atrous bottleneck and a parallel edge branch, trains on pseudo-masks derived from boxes, and counts cells with a watershed. This report re-implements the method, evaluates it under a held-out protocol against segmentation and detection baselines, and sets out the remaining work: better separation of overlapping cells, better cross-dataset performance, and a mobile application for point-of-care use.
+
+\section{Objectives}\label{sec:intro_objectives}
+\noindent The six objectives of the project are listed in Table~\ref{tab:objectives} together with the deliverable each one produces. Objectives 1--3 are the subject of this mid-term report; objectives 4--6 are planned for the remaining presentations and conclude with the final evaluation and thesis.
+
+\begin{table}[!htb]
+\caption{Objectives and deliverables}
+\label{tab:objectives}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{9.0cm}|L{5.0cm}|}
+\hline
+\textbf{Objective} & \textbf{Deliverable} \\
+\hline\hline
+Formulate counting of overlapping blood cells from box-annotated smears, with a held-out, count-based evaluation protocol & Problem statement, protocol, evaluation code \\ \hline
+Implement the base method (EAU-Net) with instance-aware edge supervision and edge-guided counting & Trained model, test results with confidence intervals \\ \hline
+Compare with segmentation and detection baselines and analyse which components matter & Baseline and ablation results \\ \hline
+Improve counting of overlapping cells through learned instance separation and SAM pseudo-masks & Improved models, compared on the same protocol \\ \hline
+Improve cross-dataset performance through colour (stain) normalisation or continual learning & Cross-source and cross-dataset results \\ \hline
+Develop a mobile application for the proposed framework & Compressed on-device model and app; on-phone accuracy and latency \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Organisation of the Report}\label{sec:intro_org}
+\noindent Chapter~\ref{chap:L_survey} reviews the literature and states the research gaps, the problem and the research questions. Chapter~\ref{chap:methodology} describes the method, the evaluation protocol and the proposed directions. Chapter~\ref{chap:results} reports the experiments, discusses them, and concludes with the plan for the remaining work.
