@@ -27,3 +27,4 @@ report/**/*.mtc*
 report/**/*.maf
 report/**/*.mlf*
 report/**/*.mlt*
+annotation/

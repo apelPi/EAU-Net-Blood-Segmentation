@@ -79,17 +79,46 @@ def _grabcut(img, xc, yc, w, h):
     return full
 
 
-def make_masks(img, boxes):
+def _sam_rbc_masks(sam, img_path, img, boxes):
+    """Box-prompted SAM mask per RBC box (objective 4, P2). Each mask is clipped to its box grown by
+    10%; it falls back to the ellipse when SAM returns nothing plausible (<30% or >160% of the ellipse)."""
+    H, W = img.shape[:2]
+    idx = [i for i, b in enumerate(boxes) if b[0] == 1]
+    if not idx:
+        return {}
+    xyxy = [[max(0, b[1] - b[3] / 2), max(0, b[2] - b[4] / 2), min(W, b[1] + b[3] / 2), min(H, b[2] + b[4] / 2)]
+            for b in (boxes[i] for i in idx)]
+    res = sam(img_path, bboxes=xyxy, verbose=False)[0]
+    if res.masks is None:
+        return {}
+    masks = res.masks.data.cpu().numpy().astype(bool)
+    out = {}
+    for i, m, bb in zip(idx, masks, xyxy):
+        if m.shape != (H, W):
+            m = cv2.resize(m.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST).astype(bool)
+        gx, gy = 0.1 * (bb[2] - bb[0]), 0.1 * (bb[3] - bb[1])
+        clip = np.zeros((H, W), bool)
+        clip[int(max(0, bb[1] - gy)):int(min(H, bb[3] + gy)), int(max(0, bb[0] - gx)):int(min(W, bb[2] + gx))] = True
+        m = m & clip
+        ell = _ellipse((H, W), *boxes[i][1:]).sum()
+        if 0.3 * ell <= m.sum() <= 1.6 * ell:
+            out[i] = m
+    return out
+
+
+def make_masks(img, boxes, rbc_masks=None):
+    """rbc_masks: optional {box index: bool mask} replacing the ellipse for those RBC boxes."""
+    rbc_masks = rbc_masks or {}
     H, W = img.shape[:2]
     sem = np.zeros((H, W), np.uint8)
     inst = np.zeros((H, W), np.uint16)
     cv2.setRNGSeed(0)  # GrabCut's GMM init is random
     inst_id = 0
     for cls in PAINT_ORDER:
-        for c, xc, yc, w, h in boxes:
+        for bi, (c, xc, yc, w, h) in enumerate(boxes):
             if c != cls:
                 continue
-            region = None if cls == 1 else _grabcut(img, xc, yc, w, h)
+            region = rbc_masks.get(bi) if cls == 1 else _grabcut(img, xc, yc, w, h)
             if region is None:
                 region = _ellipse((H, W), xc, yc, w, h)
             inst_id += 1
@@ -98,11 +127,17 @@ def make_masks(img, boxes):
     return sem, inst
 
 
-def generate(data_root, splits=('train', 'val', 'test'), overwrite=False):
+def generate(data_root, splits=('train', 'val', 'test'), overwrite=False, rbc='ellipse',
+             sam_weights='checkpoints/sam/mobile_sam.pt'):
+    sam = None
+    if rbc == 'sam':
+        from ultralytics import SAM
+        sam = SAM(sam_weights)
+    out_name = 'pseudo_masks_v8' if rbc == 'ellipse' else 'pseudo_masks_v8_sam'
     for split in splits:
         img_dir = os.path.join(data_root, 'images', split)
         lbl_dir = os.path.join(data_root, 'labels', split)
-        out_dir = os.path.join(data_root, 'pseudo_masks_v8', split)
+        out_dir = os.path.join(data_root, out_name, split)
         os.makedirs(out_dir, exist_ok=True)
         imgs = sorted(f for f in glob.glob(os.path.join(img_dir, '*')) if f.lower().endswith(('.jpg', '.png')))
         done = 0
@@ -116,7 +151,8 @@ def generate(data_root, splits=('train', 'val', 'test'), overwrite=False):
             if img is None:
                 continue
             boxes = read_yolo_boxes(os.path.join(lbl_dir, stem + '.txt'), img.shape[1], img.shape[0])
-            sem, inst = make_masks(img, boxes)
+            rbc_masks = _sam_rbc_masks(sam, img_path, img, boxes) if sam is not None else None
+            sem, inst = make_masks(img, boxes, rbc_masks)
             cv2.imwrite(sem_path, sem)
             cv2.imwrite(inst_path, inst)
             done += 1
@@ -128,5 +164,7 @@ if __name__ == '__main__':
     p.add_argument('--data-root', default='data/TXL-PBC_Dataset/TXL-PBC')
     p.add_argument('--splits', nargs='+', default=['train', 'val', 'test'])
     p.add_argument('--overwrite', action='store_true')
+    p.add_argument('--rbc', choices=['ellipse', 'sam'], default='ellipse',
+                   help="RBC pseudo-masks: ellipse (default) or box-prompted MobileSAM -> pseudo_masks_v8_sam")
     a = p.parse_args()
-    generate(a.data_root, a.splits, a.overwrite)
+    generate(a.data_root, a.splits, a.overwrite, a.rbc)

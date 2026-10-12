@@ -49,9 +49,13 @@ EAU-Net-Blood-Segmentation/
 │       ├── HemoDetect_UNet/             # Standard U-Net Baseline
 │       ├── MaskRCNN/                    # Attention-Enhanced Mask R-CNN
 │       ├── Multiclass_UNet/             # Multiclass Semantic Segmentation
-│       └── YOLOv8/                      # CBC-TXLNet Object Detection
+│       └── YOLOv8/                      # YOLOv8 detector + count-MAE evaluation (count_eval.py)
 │
-├── docs/                                # Predecessor's thesis report + context pages
+├── experiments/                         # Feasibility studies (SAM pseudo-masks) and figure scripts
+├── report/
+│   ├── EAUNet_Report/                   # LaTeX mid-term report (institute template)
+│   └── EAUNet_Slides/                   # LaTeX Beamer slides for Presentation 1
+├── docs/                                # ADVANCEMENTS, literature review, Q&A, to-do, figures
 ├── checkpoints/                         # Weights and eval JSONs (git-ignored)
 ├── data/TXL-PBC_Dataset/                # Dataset (git-ignored)
 └── misc/                                # Earlier side experiments (ellipse peel-off, SINet)

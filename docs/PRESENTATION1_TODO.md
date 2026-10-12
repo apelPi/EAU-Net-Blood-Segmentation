@@ -17,7 +17,7 @@ Goal: establish the problem, implement the base method under a sound evaluation 
 ## C. Literature review
 - [x] C1. Verified every reference from the predecessor's report: [REFERENCE_AUDIT.md](REFERENCE_AUDIT.md)
 - [x] C2. Verified review with 55 references and DOIs: [LITERATURE_REVIEW.md](LITERATURE_REVIEW.md)
-- [x] C3. Taxonomy and gap analysis (G1–G5)
+- [x] C3. Taxonomy and gap analysis (G1–G6; G6 = point-of-care deployment)
 
 ## D. Figures
 - [x] D1. Pipeline diagram (built into the deck)
@@ -27,7 +27,10 @@ Goal: establish the problem, implement the base method under a sound evaluation 
 - [x] D5. Training curves: `figures/training_curves.png`
 
 ## E. Deliverables
-- [x] E1. Slide deck (20 slides, all results filled)
+- [x] E1. Slide deck: web deck (20 slides) and LaTeX Beamer deck, `report/EAUNet_Slides/` (25 slides)
+- [x] E1b. LaTeX mid-term report in the institute template, `report/EAUNet_Report/` (41 pages, half-page abstract)
+- [x] E1c. Overleaf-ready builds (fast compile on the free plan)
+- [x] E1d. Objectives updated per supervisor: cross-dataset performance (colour normalisation or continual learning) and a mobile application
 - [x] E2. Speaker notes (in each slide)
 - [x] E3. Q&A sheet: [PRESENTATION1_QA.md](PRESENTATION1_QA.md)
 - [x] E4. Commit code, results and docs

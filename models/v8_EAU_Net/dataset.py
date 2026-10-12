@@ -57,10 +57,13 @@ class TXLPBCDataset(Dataset):
     split may be one split name or a list of them. include_sources / exclude_sources filter images
     by the TXL-PBC source dataset (for leave-one-source-out experiments).
     """
-    def __init__(self, data_root, split, transform, include_sources=None, exclude_sources=None):
+    def __init__(self, data_root, split, transform, include_sources=None, exclude_sources=None,
+                 mask_set='pseudo_masks_v8', stain=None):
         self.split = split
         self.transform = transform
         self.data_root = data_root
+        self.mask_set = mask_set      # 'pseudo_masks_v8' (ellipse RBCs) or 'pseudo_masks_v8_sam'
+        self.stain = stain            # optional callable on uint8 RGB (stain.Reinhard)
         splits = [split] if isinstance(split, str) else list(split)
         self.images = []
         for sp in splits:
@@ -81,7 +84,7 @@ class TXLPBCDataset(Dataset):
     def _mask_paths(self, img_path):
         sp = os.path.basename(os.path.dirname(img_path))
         stem = os.path.splitext(os.path.basename(img_path))[0]
-        mask_dir = os.path.join(self.data_root, 'pseudo_masks_v8', sp)
+        mask_dir = os.path.join(self.data_root, self.mask_set, sp)
         return (os.path.join(mask_dir, stem + '_sem.png'),
                 os.path.join(mask_dir, stem + '_inst.png'),
                 os.path.join(self.data_root, 'labels', sp, stem + '.txt'))
@@ -93,6 +96,8 @@ class TXLPBCDataset(Dataset):
         img_path = self.images[idx]
         sem_path, inst_path, label_path = self._mask_paths(img_path)
         image = cv2.cvtColor(cv2.imread(img_path), cv2.COLOR_BGR2RGB)
+        if self.stain is not None:
+            image = self.stain(image)
         sem = cv2.imread(sem_path, cv2.IMREAD_UNCHANGED)
         inst = cv2.imread(inst_path, cv2.IMREAD_UNCHANGED)
 

@@ -70,6 +70,14 @@ For counts alone it is a strong, cheap option, and we report it as such. The pro
 **Q16b. Which component matters most?**
 Edge supervision. The same network trained without the edge loss counts RBCs at 3.27 against 1.12; a plain U-Net gets 3.10.
 
+### New objectives (cross-dataset, mobile)
+
+**Q19. Colour normalisation or continual learning: which will you use?**
+Both will be compared on the same leave-one-source-out splits. Colour normalisation (Reinhard, Macenko) is cheap and needs no retraining when a new laboratory is added, but it only fixes colour. Continual learning (EWC, LwF) can also adapt to shape and focus differences, but needs a few labelled images from each new site and must not forget earlier sites. The starting gap to close: RBC error 3.29 on an unseen source against 1.87 when seen.
+
+**Q20. Is a mobile application realistic for a 42M-parameter model?**
+Yes, with compression. The half-width network has about 10.5M parameters, INT8 quantisation cuts memory by about 4×, and the counting stage is simple image processing that runs on a phone. The questions to answer are how much count error increases after compression, and the latency on a mid-range phone. Phone-camera images are also a new domain, which links objective 6 to objective 5.
+
 ### Data and integrity
 
 **Q17. Are all references verified?**

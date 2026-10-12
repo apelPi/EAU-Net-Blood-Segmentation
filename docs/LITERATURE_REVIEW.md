@@ -47,7 +47,13 @@ Detectors predict one box per cell and count the boxes:
 Density-map regression (e.g. CSRNet [53]) estimates counts without delineating cells. It handles crowding but gives no per-cell morphology, which is needed to tell cell types apart and to flag abnormal cells.
 
 ### 2.7 Robustness across datasets
-Stain, scanner and preparation differences cause domain shift. Domain-adversarial training (DANN) [54] learns domain-invariant features. Most blood-cell papers evaluate on a single dataset.
+Stain, scanner and preparation differences cause domain shift. Most blood-cell papers evaluate on a single dataset. Three families of remedies apply:
+- **Colour (stain) normalisation** maps every image to a reference appearance, by matching colour statistics in Lab space (Reinhard [56]) or by estimating stain vectors (Macenko [57]; structure-preserving, Vahadane [58]).
+- **Domain-adversarial training** (DANN [54]) learns features that do not reveal the domain.
+- **Continual learning** adapts a model to data from a new site while limiting catastrophic forgetting of earlier data, e.g. elastic weight consolidation [59] or learning without forgetting [60].
+
+### 2.8 On-device deployment
+Mobile-efficient architectures such as MobileNetV2 [62] and integer quantisation [61] let convolutional networks run on phones, which is what makes image-based counting practical at the point of care. Blood-cell methods are almost always evaluated on workstation GPUs.
 
 ---
 
@@ -60,6 +66,7 @@ Stain, scanner and preparation differences cause domain shift. Domain-adversaria
 | G3 | **No pixel labels at scale:** instance methods [36–39] need masks, while blood datasets offer boxes [18] | §2.4, §2.5 |
 | G4 | **Weak evaluation practice:** count error is rarely reported against the annotated cell count on a held-out split | §2.2, §2.3 |
 | G5 | **Single-dataset evaluation:** robustness to stain shift is rarely tested | §2.7 |
+| G6 | **No point-of-care deployment:** methods run on workstation GPUs, not on the low-cost devices that motivate image-based counting | §2.8 |
 
 ## 4. Positioning of this work
 
@@ -69,7 +76,7 @@ EAU-Net (J. Lokesh, M.Tech thesis, ABV-IIITM Gwalior, 2026, unpublished) combine
 - **box-derived pseudo-masks** (ellipse fitting for RBCs, GrabCut [45] for WBCs and platelets) for G3;
 - **watershed** post-processing [2] for instance counting, addressing G1.
 
-The present work adds a held-out, count-based evaluation protocol (G4), instance-aware edge supervision, and a corrected counting stage. It proposes learned instance separation [37, 38], box-prompted SAM pseudo-masks [47, 50] and cross-dataset evaluation [54] as next steps (G3, G5).
+The present work adds a held-out, count-based evaluation protocol (G4), instance-aware edge supervision, and a corrected counting stage. It proposes learned instance separation [37, 38] and box-prompted SAM pseudo-masks [47, 50] (G2, G3), cross-dataset performance through colour normalisation [56–58] or continual learning [59, 60] (G5), and a mobile application with a compressed model [61, 62] (G6) as next steps.
 
 ---
 
@@ -130,3 +137,10 @@ The present work adds a held-out, count-based evaluation protocol (G4), instance
 [53] Y. Li, X. Zhang, and D. Chen, "CSRNet: Dilated convolutional neural networks for understanding the highly congested scenes," *CVPR*, 2018. doi:10.1109/CVPR.2018.00120
 [54] Y. Ganin et al., "Domain-adversarial training of neural networks," *JMLR*, vol. 17, no. 59, pp. 1–35, 2016.
 [55] BCCD Dataset, https://github.com/Shenggan/BCCD_Dataset (364 annotated blood smear images, MIT licence).
+[56] E. Reinhard, M. Adhikhmin, B. Gooch, and P. Shirley, "Color transfer between images," *IEEE Computer Graphics and Applications*, vol. 21, no. 4, pp. 34–41, 2001. doi:10.1109/38.946629
+[57] M. Macenko et al., "A method for normalizing histology slides for quantitative analysis," *ISBI*, pp. 1107–1110, 2009. doi:10.1109/ISBI.2009.5193250
+[58] A. Vahadane et al., "Structure-preserving color normalization and sparse stain separation for histological images," *IEEE TMI*, vol. 35, no. 8, pp. 1962–1971, 2016. doi:10.1109/TMI.2016.2529665
+[59] J. Kirkpatrick et al., "Overcoming catastrophic forgetting in neural networks," *PNAS*, vol. 114, no. 13, pp. 3521–3526, 2017. doi:10.1073/pnas.1611835114
+[60] Z. Li and D. Hoiem, "Learning without forgetting," *IEEE TPAMI*, vol. 40, no. 12, pp. 2935–2947, 2018. doi:10.1109/TPAMI.2017.2773081
+[61] B. Jacob et al., "Quantization and training of neural networks for efficient integer-arithmetic-only inference," *CVPR*, pp. 2704–2713, 2018. doi:10.1109/CVPR.2018.00286
+[62] M. Sandler et al., "MobileNetV2: Inverted residuals and linear bottlenecks," *CVPR*, pp. 4510–4520, 2018. doi:10.1109/CVPR.2018.00474

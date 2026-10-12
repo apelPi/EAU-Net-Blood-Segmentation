@@ -171,6 +171,7 @@ def main():
     p.add_argument('--tta', type=int, default=8, choices=[1, 3, 8])
     p.add_argument('--batch-size', type=int, default=4)
     p.add_argument('--out', default=None, help="JSON output path")
+    p.add_argument('--masks', default=None, help="pseudo-mask set for Dice/IoU (default: the one the model trained on)")
     p.add_argument('--no-edges', action='store_true',
                    help="ignore the edge head when counting (models trained with --edge-weight 0)")
     a = p.parse_args()
@@ -179,9 +180,19 @@ def main():
     model = build_model(a.arch, a.weights, device, a.base)
     count_fn = make_counter(a.counter or a.arch)
 
+    ck_args = {}
+    if a.arch == 'v8':
+        ck = torch.load(a.weights, map_location='cpu', weights_only=False)
+        ck_args = ck.get('args', {}) if isinstance(ck, dict) else {}
+    from .stain import build as build_stain
+    stain = build_stain(ck_args.get('stain_spec'))
+    mask_set = a.masks or ck_args.get('masks', 'pseudo_masks_v8')
+    if stain is not None:
+        print('Applying', ck_args['stain_spec']['method'], 'colour normalisation from the checkpoint')
+
     def records_for(split, include=None, exclude=None):
         ds = TXLPBCDataset(a.data_root, split.split(','), eval_transform(a.img_size),
-                           include_sources=include, exclude_sources=exclude)
+                           include_sources=include, exclude_sources=exclude, mask_set=mask_set, stain=stain)
         print(f"Running {a.arch} on '{split}' ({len(ds)} images, TTA x{a.tta}) ...")
         return collect(model, DataLoader(ds, batch_size=a.batch_size), device, a.tta, a.arch,
                        use_edges=not a.no_edges)

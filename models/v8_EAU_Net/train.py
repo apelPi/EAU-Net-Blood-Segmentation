@@ -93,6 +93,8 @@ def main():
     p.add_argument('--edge-weight', type=float, default=1.0, help="0 = no edge supervision (ablation)")
     p.add_argument('--exclude-source', nargs='*', default=None,
                    help="drop TXL-PBC source datasets from train/val (leave-one-source-out), e.g. BCCD")
+    p.add_argument('--masks', default='pseudo_masks_v8', help="pseudo-mask set: pseudo_masks_v8 (ellipse RBCs) or pseudo_masks_v8_sam")
+    p.add_argument('--stain', choices=['none', 'reinhard'], default='none', help="colour normalisation fitted on the training images")
     p.add_argument('--no-aware', action='store_true', help="ablation: plain bottleneck")
     p.add_argument('--no-attention', action='store_true', help="ablation: plain skip connections")
     p.add_argument('--edge-pos-weight', type=float, default=10.0)
@@ -110,8 +112,16 @@ def main():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     use_amp = device.type == 'cuda'
 
-    train_ds = TXLPBCDataset(a.data_root, 'train', train_transform(a.img_size), exclude_sources=a.exclude_source)
-    val_ds = TXLPBCDataset(a.data_root, 'val', eval_transform(a.img_size), exclude_sources=a.exclude_source)
+    train_ds = TXLPBCDataset(a.data_root, 'train', train_transform(a.img_size), exclude_sources=a.exclude_source, mask_set=a.masks)
+    stain = None
+    if a.stain == 'reinhard':
+        from .stain import Reinhard, save
+        stain = Reinhard.fit(train_ds.images)
+        a.stain_spec = stain.to_dict()   # stored in checkpoint args so evaluation rebuilds it
+        save(a.stain_spec, os.path.join(a.out, 'stain_reference.json'))
+        train_ds.stain = stain
+    val_ds = TXLPBCDataset(a.data_root, 'val', eval_transform(a.img_size), exclude_sources=a.exclude_source,
+                           mask_set=a.masks, stain=stain)
     train_dl = DataLoader(train_ds, batch_size=a.batch_size, shuffle=True, num_workers=a.workers,
                           drop_last=True, pin_memory=use_amp, persistent_workers=a.workers > 0)
     val_dl = DataLoader(val_ds, batch_size=a.batch_size, num_workers=a.workers)

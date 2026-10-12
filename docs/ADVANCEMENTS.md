@@ -249,7 +249,25 @@ Trained without any BCCD-derived image (781 train images). Counting parameters t
 
 ### 10.7 Literature
 - [REFERENCE_AUDIT.md](REFERENCE_AUDIT.md): all 40 of the predecessor's references checked. 28 are correct, 8 have wrong metadata, and 4 could not be found, including the two cited as Tier-1 baseline sources.
-- [LITERATURE_REVIEW.md](LITERATURE_REVIEW.md): a 55-reference review with DOIs, a taxonomy and gaps G1–G5.
+- [LITERATURE_REVIEW.md](LITERATURE_REVIEW.md): a 62-reference review with DOIs, a taxonomy and gaps G1–G6. References [56]–[62] (colour normalisation, continual learning, on-device models) were added for the supervisor's new objectives.
+
+### 10.8 Objectives (updated after supervisor review, October 2026)
+| # | Objective | Status |
+|---|---|---|
+| 1 | Formulate counting from box-annotated smears with a held-out, count-based protocol | Done |
+| 2 | Implement the base method (EAU-Net) with instance-aware edges and edge-guided counting | Done |
+| 3 | Compare with segmentation and detection baselines; ablations | Done |
+| 4 | Improve counting of overlapping cells: learned instance separation (P1), SAM pseudo-masks (P2) | Presentations 2–3 |
+| 5 | **Improve cross-dataset performance via colour normalisation or continual learning** (P3) | Presentations 2–3 |
+| 6 | **Develop a mobile application for the proposed framework** (P4) | Presentation 4 |
+
+Objectives 5 and 6 were added by the supervisor. P3 now compares colour normalisation (Reinhard, Macenko/Vahadane) with continual learning (EWC, LwF) on leave-one-source-out splits; it replaces the earlier domain-adversarial plan. P4 needs model compression (half-width variant ≈10.5M parameters, INT8 quantisation) and is measured by count error after compression, latency and memory on a mid-range phone.
+
+### 10.9 Report and slides
+- `report/EAUNet_Report/`: mid-term report in the institute LaTeX template (`pkmthesis.cls`), 41 pages, half-page abstract, 45 references.
+- `report/EAUNet_Slides/`: 16:9 Beamer deck, 25 slides.
+- Both compile with pdfLaTeX (report: `pdflatex`, `bibtex`, `pdflatex` ×2). They are kept fast for Overleaf's free plan: 1600 px JPEG figures, the logo as PDF instead of EPS, and a prebuilt `.bbl`. Clean builds take about 6 s and 3 s locally.
+- Upload-ready zips are generated in `report/overleaf/` (git-ignored).
 
 ---
 
