@@ -7,7 +7,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from .pseudo_masks import count_boxes
+from .pseudo_masks import count_boxes, read_yolo_boxes
 
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
@@ -20,7 +20,41 @@ def instance_edges(inst):
     return (cv2.dilate(inst, _EDGE_KERNEL) != cv2.erode(inst, _EDGE_KERNEL)).astype(np.float32)
 
 
-def train_transform(size):
+def rbc_overlap_map(label_path, height, width):
+    """uint8 map of pixels covered by two or more RBC box ellipses (where pseudo-masks overlap)."""
+    cover = np.zeros((height, width), np.uint8)
+    for cls, xc, yc, w, h in read_yolo_boxes(label_path, width, height):
+        if cls != 1:
+            continue
+        m = np.zeros((height, width), np.uint8)
+        cv2.ellipse(m, (int(round(xc)), int(round(yc))), (max(1, int(w / 2)), max(1, int(h / 2))), 0, 0, 360, 1, -1)
+        cover += m
+    return (cover >= 2).astype(np.uint8)
+
+
+def outer_edges(inst, overlap):
+    """Instance edges without the seams inside RBC-RBC overlaps. Which ellipse keeps an overlap depends
+    only on box order in the label file, so those seams contradict each other across the dataset and the
+    network learns to draw both arcs (docs/BCDD_OVERCOUNT.md). Edges against the background, and seams
+    between cells that touch without overlapping, are kept."""
+    edge = instance_edges(inst)
+    near_bg = cv2.dilate((inst == 0).astype(np.uint8), _EDGE_KERNEL).astype(bool)
+    edge[(overlap > 0) & ~near_bg] = 0
+    return edge
+
+
+def _keypoint_params():
+    """Box centres travel through the geometric augmentations as keypoints (centre targets)."""
+    return A.KeypointParams(format='xy', label_fields=['kp_cls', 'kp_size'], remove_invisible=True)
+
+
+def train_transform(size, color_aug=False, keypoints=False):
+    """color_aug=True adds strong stain-colour augmentation (objective 5): random hue, saturation,
+    channel and gamma shifts so the network cannot rely on one laboratory's stain colours.
+    keypoints=True carries box centres along (needed for centre targets)."""
+    stain = [A.HueSaturationValue(hue_shift_limit=20, sat_shift_limit=40, val_shift_limit=25, p=0.8),
+             A.RGBShift(r_shift_limit=25, g_shift_limit=25, b_shift_limit=25, p=0.5),
+             A.RandomGamma(gamma_limit=(70, 140), p=0.3)] if color_aug else []
     return A.Compose([
         A.Resize(size, size),
         A.Affine(translate_percent=(-0.05, 0.05), scale=(0.95, 1.05), rotate=(-15, 15), p=0.5),
@@ -29,13 +63,15 @@ def train_transform(size):
         A.RandomRotate90(p=0.5),
         A.RandomBrightnessContrast(p=0.5),
         A.ElasticTransform(p=0.2),
+        *stain,
         A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
-    ])
+    ], keypoint_params=_keypoint_params() if keypoints else None)
 
 
-def eval_transform(size):
+def eval_transform(size, keypoints=False):
     # No augmentation at evaluation time: only resize + normalize.
-    return A.Compose([A.Resize(size, size), A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD)])
+    return A.Compose([A.Resize(size, size), A.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD)],
+                     keypoint_params=_keypoint_params() if keypoints else None)
 
 
 def image_sources(data_root):
@@ -58,12 +94,16 @@ class TXLPBCDataset(Dataset):
     by the TXL-PBC source dataset (for leave-one-source-out experiments).
     """
     def __init__(self, data_root, split, transform, include_sources=None, exclude_sources=None,
-                 mask_set='pseudo_masks_v8', stain=None):
+                 mask_set='pseudo_masks_v8', stain=None, edge_target='instance', centre_target=False):
         self.split = split
         self.transform = transform
         self.data_root = data_root
         self.mask_set = mask_set      # 'pseudo_masks_v8' (ellipse RBCs) or 'pseudo_masks_v8_sam'
         self.stain = stain            # optional callable on uint8 RGB (stain.Reinhard)
+        self.edge_target = edge_target  # 'instance' (all seams) or 'outer' (no seams inside RBC overlaps)
+        # centre_target=True appends (3, H, W) centre heatmaps (centres.py) as a fifth item; the transform
+        # must then be built with keypoints=True.
+        self.centre_target = centre_target
         splits = [split] if isinstance(split, str) else list(split)
         self.images = []
         for sp in splits:
@@ -100,13 +140,33 @@ class TXLPBCDataset(Dataset):
             image = self.stain(image)
         sem = cv2.imread(sem_path, cv2.IMREAD_UNCHANGED)
         inst = cv2.imread(inst_path, cv2.IMREAD_UNCHANGED)
+        h0, w0 = image.shape[:2]
 
-        out = self.transform(image=image, masks=[sem, inst])
-        image, (sem, inst) = out['image'], out['masks']
-
-        edge = instance_edges(np.ascontiguousarray(inst))
+        extra = {}
+        if self.centre_target:
+            boxes = read_yolo_boxes(label_path, w0, h0)
+            extra = {'keypoints': [(float(np.clip(xc, 0, w0 - 1e-3)), float(np.clip(yc, 0, h0 - 1e-3)))
+                                   for _, xc, yc, _, _ in boxes],
+                     'kp_cls': [float(c) for c, *_ in boxes],
+                     'kp_size': [0.5 * (bw + bh) for _, _, _, bw, bh in boxes]}
+        if self.edge_target == 'outer':
+            overlap = rbc_overlap_map(label_path, h0, w0)
+            out = self.transform(image=image, masks=[sem, inst, overlap], **extra)
+            image, (sem, inst, overlap) = out['image'], out['masks']
+            edge = outer_edges(np.ascontiguousarray(inst), np.asarray(overlap))
+        else:
+            out = self.transform(image=image, masks=[sem, inst], **extra)
+            image, (sem, inst) = out['image'], out['masks']
+            edge = instance_edges(np.ascontiguousarray(inst))
         counts = count_boxes(label_path)
-        return (torch.from_numpy(image.transpose(2, 0, 1).copy()).float(),
+        item = (torch.from_numpy(image.transpose(2, 0, 1).copy()).float(),
                 torch.from_numpy(np.ascontiguousarray(sem)).long(),
                 torch.from_numpy(edge).unsqueeze(0),
                 torch.tensor([counts['RBC'], counts['WBC'], counts['Platelet']]))
+        if not self.centre_target:
+            return item
+        from .centres import render_heatmaps
+        hh, ww = image.shape[:2]
+        scale = 0.5 * (ww / w0 + hh / h0)   # box sizes are in original pixels; the resize sets the scale
+        heat = render_heatmaps(out['keypoints'], out['kp_cls'], [s * scale for s in out['kp_size']], hh, ww)
+        return item + (torch.from_numpy(heat),)

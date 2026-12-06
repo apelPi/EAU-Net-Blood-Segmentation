@@ -28,3 +28,10 @@ report/**/*.maf
 report/**/*.mlf*
 report/**/*.mlt*
 /annotation/
+
+# LaTeX build by-products
+report/**/*.fdb_latexmk
+report/**/*.fls
+report/**/build.out
+# superseded P2 draft (replaced by report/EAUNet_Report_E2)
+report/EAUNet_Report_P2/

@@ -97,9 +97,11 @@ class EAUNet(nn.Module):
       * Both heads return logits; apply softmax / sigmoid outside (needed for BCEWithLogits).
     """
     def __init__(self, in_channels=3, num_classes=4, base=64, aware_rates=(1, 6, 12, 18),
-                 use_aware=True, use_attention=True):
+                 use_aware=True, use_attention=True, centre_head=False):
         """use_aware / use_attention = False give the ablation baselines (plain U-Net bottleneck /
-        plain skip connections). Train without the edge branch with --edge-weight 0."""
+        plain skip connections). Train without the edge branch with --edge-weight 0.
+        centre_head = True adds a third head predicting cell-centre heatmaps (centres.py, Phase 3);
+        forward() then returns (seg, edge, centre) logits."""
         super().__init__()
         self.use_attention = use_attention
         c1, c2, c3, c4, c5 = base, base * 2, base * 4, base * 8, base * 16
@@ -140,6 +142,11 @@ class EAUNet(nn.Module):
             nn.ReLU(inplace=True),
             nn.Conv2d(32, 1, kernel_size=1),
         )
+        if centre_head:
+            from .centres import CentreHead
+            self.centre_branch = CentreHead(c1)
+        else:
+            self.centre_branch = None
 
     def _up(self, up, ag, dec, d, skip):
         d = up(d)
@@ -157,4 +164,6 @@ class EAUNet(nn.Module):
         d2 = self._up(self.up2, self.ag2, self.dec2, d3, e2)
         d1 = self._up(self.up1, self.ag1, self.dec1, d2, e1)
 
-        return self.final_seg(d1), self.edge_branch(d1)
+        if self.centre_branch is None:
+            return self.final_seg(d1), self.edge_branch(d1)
+        return self.final_seg(d1), self.edge_branch(d1), self.centre_branch(d1)

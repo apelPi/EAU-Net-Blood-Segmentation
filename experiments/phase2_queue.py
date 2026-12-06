@@ -61,12 +61,14 @@ def steps():
     return s
 
 
-def main():
+def main(plan_fn=None, log_dir=None):
+    global LOG
+    LOG = log_dir or LOG
     a = argparse.ArgumentParser()
     a.add_argument('--status', action='store_true')
     args = a.parse_args()
     os.makedirs(LOG, exist_ok=True)
-    plan = steps()
+    plan = (plan_fn or steps)()
     for name, done, _, _ in plan:
         print(('[done] ' if done() else '[todo] ') + name)
     if args.status:

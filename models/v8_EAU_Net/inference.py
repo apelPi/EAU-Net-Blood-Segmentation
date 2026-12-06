@@ -23,13 +23,24 @@ def _d4_ops(n):
 
 
 @torch.no_grad()
-def predict(model, images, tta=8, edge_is_logit=True):
-    """Returns (seg_prob (B,C,H,W), edge_prob (B,1,H,W)) averaged over the TTA transforms."""
-    seg_acc, edge_acc = 0, 0
+def predict(model, images, tta=8, edge_is_logit=True, with_centres=False):
+    """Returns (seg_prob (B,C,H,W), edge_prob (B,1,H,W)) averaged over the TTA transforms.
+
+    with_centres=True also returns the centre-heatmap probabilities (B,3,H,W) of a model built with
+    centre_head=True (None for other models)."""
+    seg_acc, edge_acc, cen_acc = 0, 0, 0
     ops = _d4_ops(tta)
+    has_centres = False
     for fwd, inv in ops:
-        seg, edge = model(fwd(images))
+        out = model(fwd(images))
+        seg, edge = out[0], out[1]
         seg_acc = seg_acc + inv(F.softmax(seg, dim=1))
         edge = torch.sigmoid(edge) if edge_is_logit else edge
         edge_acc = edge_acc + inv(edge)
-    return seg_acc / len(ops), edge_acc / len(ops)
+        if len(out) > 2:
+            has_centres = True
+            cen_acc = cen_acc + inv(torch.sigmoid(out[2]))
+    seg_acc, edge_acc = seg_acc / len(ops), edge_acc / len(ops)
+    if with_centres:
+        return seg_acc, edge_acc, (cen_acc / len(ops) if has_centres else None)
+    return seg_acc, edge_acc

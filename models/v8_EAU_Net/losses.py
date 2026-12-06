@@ -24,17 +24,24 @@ class DiceLoss(nn.Module):
 
 class EAULoss(nn.Module):
     """L_total = l1 * CE + l2 * Dice + l3 * weighted-BCE(edge), Eq. 3.18.
-    CE is the multi-class form of the thesis' BCE term (4 mutually exclusive classes)."""
-    def __init__(self, l_ce=1.0, l_dice=1.0, l_edge=1.0, edge_pos_weight=10.0):
+    CE is the multi-class form of the thesis' BCE term (4 mutually exclusive classes).
+    With a centre head (Phase 3), + l4 * centre focal loss (centres.centre_focal_loss)."""
+    def __init__(self, l_ce=1.0, l_dice=1.0, l_edge=1.0, edge_pos_weight=10.0, l_centre=1.0):
         super().__init__()
-        self.l_ce, self.l_dice, self.l_edge = l_ce, l_dice, l_edge
+        self.l_ce, self.l_dice, self.l_edge, self.l_centre = l_ce, l_dice, l_edge, l_centre
         self.ce = nn.CrossEntropyLoss()
         self.dice = DiceLoss()
         self.register_buffer('pos_weight', torch.tensor([edge_pos_weight]))
 
-    def forward(self, seg_logits, edge_logits, sem, edge):
+    def forward(self, seg_logits, edge_logits, sem, edge, centre_logits=None, heat=None):
         ce = self.ce(seg_logits, sem)
         dice = self.dice(seg_logits, sem)
         edge_loss = F.binary_cross_entropy_with_logits(edge_logits, edge, pos_weight=self.pos_weight)
         total = self.l_ce * ce + self.l_dice * dice + self.l_edge * edge_loss
-        return total, {'ce': ce.item(), 'dice': dice.item(), 'edge': edge_loss.item()}
+        parts = {'ce': ce.item(), 'dice': dice.item(), 'edge': edge_loss.item()}
+        if centre_logits is not None:
+            from .centres import centre_focal_loss
+            centre = centre_focal_loss(centre_logits, heat)
+            total = total + self.l_centre * centre
+            parts['centre'] = centre.item()
+        return total, parts

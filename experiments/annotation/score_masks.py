@@ -23,7 +23,11 @@ CLS = {'RBC': 1, 'WBC': 2, 'Platelet': 3}
 
 
 def load_truth(json_path):
-    d = json.load(open(json_path))
+    d = json.load(open(json_path, encoding='utf-8'))
+    left = [s['label'] for s in d['shapes'] if s['label'] not in CLS]
+    if left:
+        raise SystemExit(f'{json_path}: unreviewed or unknown labels {sorted(set(left))}; '
+                         'rename each to RBC, WBC or Platelet first (see annotation/TODO.md)')
     H, W = d['imageHeight'], d['imageWidth']
     sem = np.zeros((H, W), np.uint8)
     inst = np.zeros((H, W), np.int32)
