@@ -1,0 +1,304 @@
+\section{System Configuration}\label{sec:config}
+All experiments were run on a local laptop. Table~\ref{tab:config} gives the environment.
+
+\begin{table}[!htb]
+\caption{System configuration of the local environment}
+\label{tab:config}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{5.0cm}|C{7.0cm}|}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline\hline
+Machine & Acer Aspire 7 (A715-76G) \\ \hline
+CPU & Intel Core i5-12450H \\ \hline
+Number of CPU cores & 8 (12 threads) \\ \hline
+RAM & 16 GB \\ \hline
+GPU & NVIDIA GeForce RTX 2050, 4 GB \\ \hline
+Operating system & Windows 11 \\ \hline
+Training time per model & about 70 minutes (50 epochs) \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Evaluation Metrics}\label{sec:metrics}
+The method is evaluated on the following metrics.
+\begin{itemize}
+    \item \textbf{Count error (MAE):} the mean absolute difference between the predicted count and the number of annotated boxes per image (Equation~\ref{eq:mae}). It is the primary metric and, unless stated otherwise, refers to red cells.
+    \item \textbf{Bias:} the mean signed difference; positive values mean over-counting.
+    \item \textbf{Paired difference:} the difference in MAE between two methods on the same images, with a 95\% paired bootstrap interval.
+    \item \textbf{Forgetting:} for continual learning, the increase in error on the earlier sources' test images after adaptation.
+\end{itemize}
+
+\section{Experiment Design}\label{sec:design}
+The settings common to the experiments are shown in Table~\ref{tab:params}. Every model is trained with the same recipe, and every counter is tuned on the validation split only.
+
+\begin{table}[!htb]
+\caption{Parameter settings common to the experiments}
+\label{tab:params}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{5.4cm}|C{7.6cm}|}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline\hline
+Input size & $256\times256$ \\ \hline
+Optimiser & Adam, learning rate $10^{-4}$, cosine schedule \\ \hline
+Epochs / batch size & 50 / 4, mixed precision \\ \hline
+Checkpoint selection & Lowest validation count error (all classes) \\ \hline
+Test-time augmentation & 8 flips and rotations \\ \hline
+Training seeds & 42 (main), 1, 2 \\ \hline
+Bootstrap resamples & 2,000 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+% ---------------------------------------------------------------- RQ1
+\subsection{RQ1: Do SAM Pseudo-Masks Improve Counting?}\label{sec:rq1}
+\subsubsection{Parameter Settings}
+The parameters are those of Table~\ref{tab:params}. Only the red-cell training masks differ between the two arms.
+\subsubsection{Experiment Description}
+EAU-Net was trained three times on ellipse masks and three times on SAM masks, and each model was scored on the 126 test images.
+\subsubsection{Results and Discussion}
+Table~\ref{tab:rq1} shows the result. The SAM masks do not lower the count error: the paired difference in red-cell error, averaged over the seeds, is $+0.10$ $[-0.05, +0.26]$, so no difference is established. The higher white-cell error of the SAM models comes mostly from one test image (one annotated white cell, 11--12 extra counts by every SAM model); without it the difference is $+0.04$ $[-0.00, +0.09]$. The count depends on how touching cells are separated, which the shape of the training mask does not change.
+
+\begin{table}[!htb]
+\caption{RQ1: ellipse against SAM red-cell masks, test set, three seeds}
+\label{tab:rq1}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{2.6cm}|C{3.4cm}|C{2.6cm}|C{1.6cm}|C{1.8cm}|}
+\hline
+\textbf{Training masks} & \textbf{RBC MAE per seed} & \textbf{RBC mean $\pm$ sd} & \textbf{WBC} & \textbf{Platelets} \\
+\hline\hline
+Ellipse & 1.12, 1.00, 0.98 & \textbf{1.03 $\pm$ 0.07} & \textbf{0.09} & 0.08 \\ \hline
+SAM & 1.12, 1.12, 1.17 & 1.14 $\pm$ 0.03 & 0.19 & \textbf{0.06} \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsubsection{Summary}
+SAM masks follow cell outlines more closely but do not improve counting, so H1 is not supported for counts. Whether they give better cell shapes will be measured on the hand-traced check set.
+
+% ---------------------------------------------------------------- RQ2
+\subsection{RQ2: Robustness to an Unseen Source}\label{sec:rq2}
+\subsubsection{Parameter Settings}
+The parameters are those of Table~\ref{tab:params}, with one training seed. For each source, the counting parameters are tuned on the validation images of the other three sources.
+\subsubsection{Experiment Description}
+For each of the four sources, three models were trained without it: without normalisation, with Reinhard normalisation and with colour augmentation (12 models). They are compared with the main model (``seen''), which trained on that source, on the source's held-out test images.
+\subsubsection{Results and Discussion}
+Table~\ref{tab:rq2} shows the result. The cost of an unseen source depends on the source: large for Raabin-WBC ($+1.57$ $[+1.00, +2.16]$) and BCCD ($+1.56$ $[+0.72, +2.44]$), none for PBC. On Raabin-WBC, whose images differ mainly in colour, colour augmentation removes most of the gap ($-1.41$ $[-2.07, -0.82]$ against no normalisation). On BCCD, which has the most red cells per image, neither colour method helps: the problem is separating crowded cells, not colour. On BCDD, the model that never saw the source counts it better than the main model, which RQ3 explains.
+
+\begin{table}[!htb]
+\caption{RQ2: red-cell error on each source's test images when the source is unseen in training}
+\label{tab:rq2}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{3.0cm}|C{1.6cm}|C{1.8cm}|C{2.0cm}|C{2.6cm}|}
+\hline
+\textbf{Source (test images)} & \textbf{Seen} & \textbf{Unseen} & \textbf{+ Reinhard} & \textbf{+ Colour aug.} \\
+\hline\hline
+BCCD (18) & \textbf{2.61} & 4.17 & 4.83 & 4.67 \\ \hline
+BCDD (14) & 3.57 & 2.07 & 1.43 & \textbf{1.00} \\ \hline
+PBC (50) & \textbf{0.96} & \textbf{0.96} & 1.20 & 1.06 \\ \hline
+Raabin-WBC (44) & \textbf{0.59} & 2.16 & 1.02 & 0.75 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsubsection{Summary}
+Colour augmentation fixes a shift in stain colour but not a crowding problem, so H2 holds for Raabin-WBC only. With 14--18 test images the BCCD and BCDD rows are indicative; two further seeds of every model are being trained.
+
+% ---------------------------------------------------------------- RQ3
+\subsection{RQ3: Why Is BCDD Over-Counted?}\label{sec:rq3}
+\subsubsection{Parameter Settings}
+The main model and its counting parameters are used on all 100 BCDD images and on all images of the other sources. The fixes are evaluated with the parameters of Table~\ref{tab:params}.
+\subsubsection{Experiment Description}
+Annotated boxes that overlap were grouped, and the pieces counted in each group were compared with the number of boxes. The image contrast along overlap arcs and the size of the overlap lenses were measured for every source. Two fixes were then tested: retraining with outer-outline edge labels, and the lens merge in the counter (Section~\ref{sec:m_lens}).
+\subsubsection{Results and Discussion}
+The main model counts 121 red cells too many on BCDD. Table~\ref{tab:rq3a} shows that almost all of them lie in clumps of five or more overlapping cells, which hold 65\% of BCDD's red cells and only 4--8\% elsewhere. BCDD's red cells are translucent: along overlap arcs the image contrast is 1.10 times that of the outer outlines (0.53--0.97 elsewhere), so the network draws both outlines of each overlap, and 32\% of BCDD's overlap lenses exceed the 500-pixel minimum fragment area (14\% in BCCD). Each lens is then counted as a cell.
+
+\begin{table}[!htb]
+\caption{RQ3: red cells in clumps of five or more overlapping cells (main model, all images)}
+\label{tab:rq3a}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{2.8cm}|C{2.0cm}|C{3.2cm}|C{4.0cm}|}
+\hline
+\textbf{Source} & \textbf{Red cells} & \textbf{Share in clumps of 5+} & \textbf{Net count error in those clumps} \\
+\hline\hline
+BCDD & 1634 & \textbf{65\%} & $\mathbf{+108}$ \\ \hline
+BCCD & 3179 & 8\% & $-8$ \\ \hline
+PBC & 6325 & 5\% & $-9$ \\ \hline
+Raabin-WBC & 5164 & 4\% & $-12$ \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+Table~\ref{tab:rq3b} compares the fixes, together with the learned centres of RQ4. Outer-outline labels lower the BCDD error but leave the other sources unchanged or slightly worse, and raise the test error over three seeds from 1.03 to 1.27 ($+0.24$ $[+0.12, +0.36]$); the network still draws the arcs because they are visible in the image. The lens merge lowers the error on every source for the main model and lowers the test error from 1.12 to 1.00 ($-0.12$ $[-0.22, -0.02]$), but its gain does not reproduce across seeds when the counter is fully re-tuned ($+0.04$ $[-0.03, +0.11]$).
+
+\begin{table}[!htb]
+\caption{RQ3: red-cell error of the over-count fixes (main seed, all images of each source; test set over three seeds)}
+\label{tab:rq3b}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{3.2cm}|C{2.0cm}|C{2.4cm}|C{2.0cm}|C{2.4cm}|}
+\hline
+\textbf{Source} & \textbf{Current} & \textbf{Outer-outline labels} & \textbf{Lens merge} & \textbf{Learned centres (RQ4)} \\
+\hline\hline
+BCDD & 2.29 & 1.82 & 1.75 & \textbf{0.57} \\ \hline
+BCCD & 1.33 & 1.40 & 1.29 & \textbf{1.06} \\ \hline
+PBC & 0.78 & 0.91 & 0.70 & \textbf{0.50} \\ \hline
+Raabin-WBC & 0.72 & 0.72 & 0.66 & \textbf{0.41} \\ \hline
+Test set, 3 seeds & 1.03 & 1.27 & 1.00 / 1.07$^*$ & \textbf{0.77} \\
+\hline
+\end{tabular}
+\end{center}
+\footnotesize{$^*$ Lens merge with the base counting parameters kept / fully re-tuned. Per-source rows include training images, which is fair for comparing counters on one model.}
+\end{table}
+
+\subsubsection{Summary}
+The over-count is caused by translucent overlapping cells, not by missing annotations (H3). Neither a label change nor a counter rule removes it reliably, because borders inferred from boxes cannot represent overlapping cells.
+
+% ---------------------------------------------------------------- RQ4
+\subsection{RQ4 (early): Counting from Learned Cell Centres}\label{sec:rq4}
+\subsubsection{Parameter Settings}
+The parameters are those of Table~\ref{tab:params}, with the centre head added; the peak threshold, window and mask condition are tuned on validation.
+\subsubsection{Experiment Description}
+EAU-Net with the centre head was trained with the three seeds and scored on the test set, by counting centre peaks and, as a control, by counting the same model's masks with the edge-guided watershed and lens merge.
+\subsubsection{Results and Discussion}
+Table~\ref{tab:rq4} shows the result. Counting from learned centres lowers the red-cell error on every seed, from $1.03\pm0.07$ to $0.77\pm0.04$, and also lowers the white-cell error. Counted with the watershed instead, the same models give 0.91--1.11, so the gain comes from counting by centres, not from better masks. On BCDD the error falls from 3.17 to 0.57 with no bias, and in BCDD's clumps of five or more cells the model counts 1,057 cells against 1,059 annotated (the current counter: 1,167). Figure~\ref{fig:centres} shows the centres on two BCDD images.
+
+\begin{table}[!htb]
+\caption{RQ4: learned centres against the current counter, test set}
+\label{tab:rq4}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{2.4cm}|C{2.6cm}|C{2.6cm}|C{4.2cm}|}
+\hline
+\textbf{Seed} & \textbf{Current counter} & \textbf{Learned centres} & \textbf{Difference [95\% CI]} \\
+\hline\hline
+42 (main) & 1.12 & \textbf{0.77} & $-0.35$ [$-0.59$, $-0.14$] \\ \hline
+1 & 1.00 & \textbf{0.73} & $-0.27$ [$-0.51$, $-0.07$] \\ \hline
+2 & 0.98 & \textbf{0.82} & $-0.17$ [$-0.33$, $0.00$] \\ \hline
+Mean $\pm$ sd & 1.03 $\pm$ 0.07 & \textbf{0.77 $\pm$ 0.04} & \\ \hline
+WBC (mean) & 0.087 & \textbf{0.021} & \\ \hline
+Platelets (mean) & 0.082 & \textbf{0.048} & \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{centre_example.jpg}
+\caption[Learned cell centres on BCDD images]{Two BCDD images, the predicted centre heatmap, and the counted centres (red crosses) against the box centres (green dots).}
+\label{fig:centres}
+\end{figure}
+
+\subsubsection{Summary}
+Counting from learned centres is the most accurate counter tested so far and removes the BCDD over-count, supporting the first part of H4. Its robustness to unseen sources is tested next.
+
+% ---------------------------------------------------------------- RQ5
+\subsection{RQ5 (early): Adapting to a New Laboratory}\label{sec:rq5}
+\subsubsection{Parameter Settings}
+Each unseen-source model of RQ2 (no normalisation) is adapted with $k\in\{5,20\}$ images for 400 steps at a learning rate of $3\times10^{-5}$; each setting is repeated with three random choices of the $k$ images.
+\subsubsection{Experiment Description}
+The four methods of Section~\ref{sec:method} (fine-tuning, replay, EWC, LwF) are compared on the new source's test images and on the other sources' test images, against the unadapted model.
+\subsubsection{Results and Discussion}
+Table~\ref{tab:rq5} shows the result with five images. Replay gives the largest gain and no forgetting: BCCD falls from 4.17 to 1.28, which colour normalisation could not achieve, and Raabin-WBC from 2.16 to 0.77. Plain fine-tuning also helps the new source but raises the error on the earlier sources by 1.2--2.0; EWC and LwF reduce this forgetting without removing it. BCDD and PBC do not improve; adapting to BCDD brings back its overlap problem.
+
+\begin{table}[!htb]
+\caption{RQ5: adapting an unseen-source model with five labelled images (mean of three runs)}
+\label{tab:rq5}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{2.6cm}|C{2.0cm}|C{2.4cm}|C{2.6cm}|C{3.0cm}|}
+\hline
+\textbf{New source} & \textbf{Unadapted} & \textbf{Replay} & \textbf{Forgetting (replay)} & \textbf{Forgetting (fine-tuning)} \\
+\hline\hline
+BCCD & 4.17 & \textbf{1.28} & 0.00 & +1.22 \\ \hline
+Raabin-WBC & 2.16 & \textbf{0.77} & +0.08 & +1.96 \\ \hline
+BCDD & 2.07 & 2.24 & +0.15 & +1.18 \\ \hline
+PBC & 0.96 & 1.29 & +0.06 & +0.47 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsubsection{Summary}
+Five labelled images with replay adapt the model to a crowded or colour-shifted laboratory without forgetting the others, supporting the second part of H4.
+
+\section{Comparison with Prior Work}\label{sec:prior}
+Table~\ref{tab:prior} places the method beside the baselines measured under the same protocol on the TXL-PBC test set. Cellpose-SAM~\cite{pachitariu2025cpsam} was run without fine-tuning, with its cell diameter and minimum area tuned on validation; its cells take their class from EAU-Net's class map. It mainly misses cells: it undercounts red cells by 1.5 per image and misses most platelets.
+
+\begin{table}[!htb]
+\caption{Count error of prior methods and of this work on the TXL-PBC test set}
+\label{tab:prior}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{5.2cm}|C{2.2cm}|C{2.0cm}|C{2.0cm}|}
+\hline
+\textbf{Method} & \textbf{Red cells} & \textbf{White cells} & \textbf{Platelets} \\
+\hline\hline
+Plain U-Net (no edges) & 3.10 & -- & -- \\ \hline
+YOLOv8s, tuned thresholds & 1.36 & -- & -- \\ \hline
+Cellpose-SAM, zero-shot~\cite{pachitariu2025cpsam} & 1.75 & 0.14 & 0.36 \\ \hline
+EAU-Net (main model) & 1.12 & 0.07 & \textbf{0.03} \\ \hline
+\textbf{EAU-Net + learned centres$^*$} & \textbf{0.77} & \textbf{0.02} & 0.04 \\
+\hline
+\end{tabular}
+\end{center}
+\footnotesize{$^*$ Seed 42 shown for comparability; the three-seed mean is 0.77 for red cells. The difference between Cellpose-SAM and EAU-Net is $+0.63$ $[+0.17, +1.21]$ for red cells.}
+\end{table}
+
+\section{Timeline}\label{sec:timeline}
+Table~\ref{tab:timeline} shows the work completed so far and the work planned for the remaining evaluations.
+
+\begin{table}[!htb]
+\caption{Timeline of the project}
+\label{tab:timeline}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{7.4cm}|C{3.2cm}|C{2.4cm}|}
+\hline
+\textbf{Task} & \textbf{Period} & \textbf{Status} \\
+\hline\hline
+Literature review and problem formulation & July 2026 & Completed \\ \hline
+Re-implementation of EAU-Net, protocol, baselines and ablations & August--October 2026 & Completed \\ \hline
+First evaluation & October 2026 & Completed \\ \hline
+SAM pseudo-masks, unseen-source study, BCDD diagnosis, Cellpose-SAM & October--November 2026 & Completed \\ \hline
+Learned centres and continual learning (early runs) & November 2026 & Completed \\ \hline
+Hand-traced check set & November--December 2026 & In progress \\ \hline
+Second evaluation (this report) & December 2026 & Current \\ \hline
+Learned centres on unseen sources, external dataset, multi-seed tables & Evaluation 3 (March 2027) & Planned \\ \hline
+Compression, Android application, thesis writing & Final evaluation (May 2027) & Planned \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Pending Tasks}\label{sec:pending}
+\begin{itemize}
+    \item Complete the hand-traced check set and score the ellipse masks, SAM masks and models against it for true cell shape.
+    \item Finish the second and third seeds of the unseen-source table (training in progress).
+    \item Test learned centres on unseen sources and combine them with continual learning, which BCDD needs.
+    \item Evaluate on an external dataset outside TXL-PBC.
+    \item Compress the model (half width, INT8), build the Android application and measure on-phone accuracy, speed and memory.
+    \item Write the thesis.
+\end{itemize}
