@@ -1,0 +1,86 @@
+% Four architectures compared: one pipeline per row. Compile: latexmk -pdf architectures.tex
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\definecolor{navy}{HTML}{16213A}
+\definecolor{rust}{HTML}{B4400B}
+\definecolor{ink}{HTML}{3F4A5A}
+\definecolor{peach}{HTML}{FBEADF}
+\definecolor{leaf}{HTML}{2E7D4F}
+\definecolor{mint}{HTML}{E3F1E8}
+\definecolor{mist}{HTML}{ECEFF3}
+\begin{document}
+\begin{tikzpicture}[font=\sffamily\scriptsize, node distance=0.28cm,
+    every node/.append style={execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+    b/.style={draw=navy, rounded corners=2pt, align=center, minimum height=1.05cm, text width=#1, fill=white, inner sep=2pt},
+    b/.default=2.0cm,
+    new/.style={fill=peach, draw=rust, thick},
+    gone/.style={draw=gray!50, dashed, text=gray!60, fill=white},
+    hp/.style={fill=mint, draw=leaf, thick},
+    arr/.style={-{Stealth[length=1.6mm]}, thick, ink},
+    lab/.style={align=left, text width=3.0cm, font=\sffamily\footnotesize},
+    res/.style={align=center, text width=1.9cm, font=\sffamily\scriptsize}]
+
+  % column headers
+  \foreach \x/\t in {3.65/Training targets, 6.0/Encoder, 8.35/Bottleneck, 10.7/Decoder skips, 13.05/Output heads, 15.6/Counting}
+    \node[font=\sffamily\footnotesize\bfseries, text=navy] at (\x, 0.9) {\t};
+  \node[font=\sffamily\footnotesize\bfseries, text=navy] at (18.15, 0.9) {Params $\cdot$ RBC error};
+
+  % ---------------------------------------------------------------- row 1: original
+  \node[lab] (l1) at (0.6, 0) {\textbf{1. EAU-Net, original}\\{\color{ink}Jain (2026)}};
+  \node[b] (t1) at (3.65, 0) {box pseudo-masks\\edges = mask borders};
+  \node[b] (e1) at (6.0, 0) {U-Net encoder\\64--1024 ch.};
+  \node[b] (a1) at (8.35, 0) {AWARE\\atrous 1/6/12/18 + SE};
+  \node[b] (d1) at (10.7, 0) {attention gates};
+  \node[b] (h1) at (13.05, 0) {class mask (4)\\+ edge map (1)};
+  \node[b=2.3cm] (c1) at (15.6, 0) {watershed on\\the edge map};
+  \node[res] at (18.15, 0) {42.0M\\\textbf{3.81}};
+
+  % ---------------------------------------------------------------- row 2: modified (this work)
+  \node[lab] (l2) at (0.6, -1.55) {\textbf{2. EAU-Net, this work}\\{\color{ink}Evaluation 1}};
+  \node[b, new] (t2) at (3.65, -1.55) {edges from per-cell maps\\(seams between cells)};
+  \node[b] (e2) at (6.0, -1.55) {U-Net encoder\\64--1024 ch.};
+  \node[b] (a2) at (8.35, -1.55) {AWARE\\atrous + SE};
+  \node[b] (d2) at (10.7, -1.55) {attention gates};
+  \node[b, new] (h2) at (13.05, -1.55) {class mask + edge map\\edge loss shapes features};
+  \node[b=2.3cm, new] (c2) at (15.6, -1.55) {edge-guided watershed\\+ fragment filter};
+  \node[res] at (18.15, -1.55) {42.0M\\\textbf{1.03 $\pm$ 0.07}};
+
+  % ---------------------------------------------------------------- row 3: learned centres
+  \node[lab] (l3) at (0.6, -3.1) {\textbf{3. EAU-Net + learned centres}\\{\color{ink}E14}};
+  \node[b, new] (t3) at (3.65, -3.1) {+ Gaussian at every box centre};
+  \node[b] (e3) at (6.0, -3.1) {U-Net encoder\\64--1024 ch.};
+  \node[b] (a3) at (8.35, -3.1) {AWARE\\atrous + SE};
+  \node[b] (d3) at (10.7, -3.1) {attention gates};
+  \node[b, new] (h3) at (13.05, -3.1) {class + edge\\+ \textbf{centre heatmaps (3)}};
+  \node[b=2.3cm, new] (c3) at (15.6, -3.1) {\textbf{peak finding}\\(no watershed)};
+  \node[res] at (18.15, -3.1) {42.0M\\\textbf{0.77 $\pm$ 0.04}};
+
+  % ---------------------------------------------------------------- row 4: HemaPeak
+  \node[lab] (l4) at (0.6, -4.65) {\textbf{4. HemaPeak (proposed)}\\{\color{ink}this evaluation}};
+  \node[b, hp] (t4) at (3.65, -4.65) {centres + \textbf{log diameter}\\colour aug. always};
+  \node[b, hp] (e4) at (6.0, -4.65) {plain U-Net encoder\\\textbf{32--512 ch.}};
+  \node[b, gone] (a4) at (8.35, -4.65) {no AWARE\\(plain conv block)};
+  \node[b, gone] (d4) at (10.7, -4.65) {no attention\\(plain concat)};
+  \node[b, hp] (h4) at (13.05, -4.65) {class + centre\\+ \textbf{size} (no edge)};
+  \node[b=2.3cm, hp] (c4) at (15.6, -4.65) {peaks $\rightarrow$ counts,\\diameters, review flag};
+  \node[res] at (18.15, -4.65) {\textbf{7.8M}\\\textbf{0.80 $\pm$ 0.03}};
+
+  \foreach \r in {1,2,3,4} {
+    \draw[arr] (t\r) -- (e\r); \draw[arr] (e\r) -- (a\r); \draw[arr] (a\r) -- (d\r);
+    \draw[arr] (d\r) -- (h\r); \draw[arr] (h\r) -- (c\r);
+  }
+
+  % legend
+  \node[draw=navy, rounded corners=2pt, minimum width=0.5cm, minimum height=0.3cm] (k1) at (3.0, -5.75) {};
+  \node[right=0.1cm of k1, font=\sffamily\scriptsize] {unchanged from the row above};
+  \node[draw=rust, fill=peach, thick, rounded corners=2pt, minimum width=0.5cm, minimum height=0.3cm] (k2) at (7.6, -5.75) {};
+  \node[right=0.1cm of k2, font=\sffamily\scriptsize] {changed or added};
+  \node[draw=leaf, fill=mint, thick, rounded corners=2pt, minimum width=0.5cm, minimum height=0.3cm] (k3) at (11.0, -5.75) {};
+  \node[right=0.1cm of k3, font=\sffamily\scriptsize] {HemaPeak design};
+  \node[draw=gray!50, dashed, rounded corners=2pt, minimum width=0.5cm, minimum height=0.3cm] (k4) at (14.0, -5.75) {};
+  \node[right=0.1cm of k4, font=\sffamily\scriptsize] {removed};
+  \node[font=\sffamily\scriptsize, text=ink, align=left] at (9.3, -6.25) {RBC error: mean absolute count error per test image (126 images); $\pm$ = 3 seeds; row 1 one run.};
+\end{tikzpicture}
+\end{document}

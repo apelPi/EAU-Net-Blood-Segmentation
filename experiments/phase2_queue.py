@@ -77,7 +77,7 @@ def main(plan_fn=None, log_dir=None):
     for name, done, cmd, log in plan:
         if done():
             continue
-        if cmd[1] == 'models.v8_EAU_Net.train' and os.path.exists(os.path.join(cmd[cmd.index('--out') + 1], 'last.pth')):
+        if cmd[1] in ('models.v8_EAU_Net.train', 'models.hemapeak.train') and os.path.exists(os.path.join(cmd[cmd.index('--out') + 1], 'last.pth')):
             cmd = cmd + ['--resume']
         print(f'>>> {name}', flush=True)
         with open(os.path.join(LOG, log + '.log'), 'a', encoding='utf-8') as f:

@@ -94,7 +94,8 @@ class TXLPBCDataset(Dataset):
     by the TXL-PBC source dataset (for leave-one-source-out experiments).
     """
     def __init__(self, data_root, split, transform, include_sources=None, exclude_sources=None,
-                 mask_set='pseudo_masks_v8', stain=None, edge_target='instance', centre_target=False):
+                 mask_set='pseudo_masks_v8', stain=None, edge_target='instance', centre_target=False,
+                 size_target=False):
         self.split = split
         self.transform = transform
         self.data_root = data_root
@@ -103,7 +104,9 @@ class TXLPBCDataset(Dataset):
         self.edge_target = edge_target  # 'instance' (all seams) or 'outer' (no seams inside RBC overlaps)
         # centre_target=True appends (3, H, W) centre heatmaps (centres.py) as a fifth item; the transform
         # must then be built with keypoints=True.
-        self.centre_target = centre_target
+        self.centre_target = centre_target or size_target
+        # size_target=True (needs centre targets) also appends (3, H, W) log-diameter targets and their mask.
+        self.size_target = size_target
         splits = [split] if isinstance(split, str) else list(split)
         self.images = []
         for sp in splits:
@@ -168,5 +171,18 @@ class TXLPBCDataset(Dataset):
         from .centres import render_heatmaps
         hh, ww = image.shape[:2]
         scale = 0.5 * (ww / w0 + hh / h0)   # box sizes are in original pixels; the resize sets the scale
-        heat = render_heatmaps(out['keypoints'], out['kp_cls'], [s * scale for s in out['kp_size']], hh, ww)
-        return item + (torch.from_numpy(heat),)
+        sizes = [s * scale for s in out['kp_size']]
+        heat = render_heatmaps(out['keypoints'], out['kp_cls'], sizes, hh, ww)
+        item = item + (torch.from_numpy(heat),)
+        if not self.size_target:
+            return item
+        # Size target (models/hemapeak): log of the cell diameter (mean box side, output pixels) at each
+        # centre pixel of the cell's class channel, and a mask marking where the target is defined.
+        size = np.zeros((3, hh, ww), np.float32)
+        smask = np.zeros((3, hh, ww), np.float32)
+        for (x, y), c, s in zip(out['keypoints'], out['kp_cls'], sizes):
+            c, cx, cy = int(round(c)), int(round(x)), int(round(y))
+            if 1 <= c <= 3 and 0 <= cx < ww and 0 <= cy < hh:
+                size[c - 1, cy, cx] = np.log(max(float(s), 1.0))
+                smask[c - 1, cy, cx] = 1.0
+        return item + (torch.from_numpy(size), torch.from_numpy(smask))

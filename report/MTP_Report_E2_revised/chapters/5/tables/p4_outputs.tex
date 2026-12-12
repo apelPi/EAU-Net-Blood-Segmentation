@@ -1,0 +1,17 @@
+\begin{table}[!htb]
+\caption{P4: cell detection and predicted diameters of HemaPeak (test split, seed 42). A predicted centre is correct if it lies within half the box diameter of an unmatched box of the same class}
+\label{tab:p4_outputs}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{2.0cm}|C{1.2cm}|C{1.5cm}|C{1.2cm}|C{1.0cm}|C{2.2cm}|C{2.2cm}|}
+\hline
+\textbf{Class} & \textbf{Cells} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} & \textbf{Median diameter error} & \textbf{Diameters within 10\%} \\
+\hline\hline
+Red cells & 1699 & 0.956 & 0.956 & 0.956 & 1.9\% & 95\% \\ \hline
+White cells & 133 & 0.977 & 0.977 & 0.977 & 3.2\% & 85\% \\ \hline
+Platelets & 49 & 0.904 & 0.959 & 0.931 & 4.9\% & 79\% \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}

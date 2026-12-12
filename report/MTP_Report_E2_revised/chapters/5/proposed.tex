@@ -1,0 +1,142 @@
+This chapter proposes \textbf{HemaPeak}, a new network for counting blood cells that is built from the findings of Chapter~\ref{chap:experiments}. It keeps only the parts that the experiments showed to matter, replaces the parts that needed hand-tuned rules, and adds the outputs and training steps that a deployed counter needs. Section~\ref{sec:p_principles} states the design principles, Sections~\ref{sec:p_arch}--\ref{sec:p_adapt} describe the architecture, its training and its use, and Section~\ref{sec:p_valid} validates every design decision experimentally, in the same structure as Chapter~\ref{chap:experiments}.
+
+\section{Design Principles}\label{sec:p_principles}
+Table~\ref{tab:x_lessons} gives five principles.
+\begin{enumerate}
+    \item \textbf{Count what the annotation defines.} A box defines a cell's centre and size exactly, even when the cell overlaps others, but it does not define a border. The count should therefore come from predicted centres (E14), not from borders cut out of a mask (E4, E11, E12).
+    \item \textbf{Keep only what is shown to help.} The atrous bottleneck and the attention gates brought no measurable gain (E3, E5), and SAM masks did not lower the count error (E9). They are left out.
+    \item \textbf{No hand-tuned rules after the network.} The watershed counter needed an edge threshold, a peak fraction, a fragment filter (E4) and a lens merge (E12), each tuned per class. Peak finding needs one threshold and one window per class.
+    \item \textbf{Small enough for a phone.} The final objective is an Android application, so the network must be several times smaller than the current 42M parameters.
+    \item \textbf{Built for a new laboratory.} Colour augmentation is always on (E10), and the method includes a few-shot adaptation step with replay (E15) for laboratories whose images differ in more than colour.
+\end{enumerate}
+
+\section{Architecture}\label{sec:p_arch}
+Figure~\ref{fig:p_arch} shows HemaPeak. It is an encoder--decoder with plain skip connections and three output heads on the last decoder layer.
+
+\begin{figure}[!htb]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    font=\footnotesize,
+    blk/.style={draw, rounded corners=2pt, align=center, minimum height=0.75cm, text width=1.9cm, fill=white},
+    enc/.style={blk, fill=blue!7, draw=blue!50!black},
+    dec/.style={blk, fill=teal!8, draw=teal!50!black},
+    hd/.style={blk, text width=2.3cm, fill=orange!10, draw=orange!70!black, thick},
+    res/.style={blk, text width=3.3cm, fill=gray!6},
+    arr/.style={-{Stealth[length=1.8mm]}, thick, gray!70!black},
+    skp/.style={-{Stealth[length=1.8mm]}, gray!60, densely dashed}]
+  % encoder
+  \node[blk, fill=gray!5] (in) {Input\\$256{\times}256{\times}3$};
+  \node[enc, below=0.35cm of in] (e1) {Conv block\\32 @ 256};
+  \node[enc, below=0.35cm of e1] (e2) {Conv block\\64 @ 128};
+  \node[enc, below=0.35cm of e2] (e3) {Conv block\\128 @ 64};
+  \node[enc, below=0.35cm of e3] (e4) {Conv block\\256 @ 32};
+  \node[enc, below=0.35cm of e4] (e5) {Conv block\\512 @ 16};
+  % decoder
+  \node[dec, right=1.6cm of e4] (d4) {Up + concat\\256 @ 32};
+  \node[dec, right=1.6cm of e3] (d3) {Up + concat\\128 @ 64};
+  \node[dec, right=1.6cm of e2] (d2) {Up + concat\\64 @ 128};
+  \node[dec, right=1.6cm of e1] (d1) {Up + concat\\32 @ 256};
+  \draw[arr] (in) -- (e1);
+  \foreach \a/\b in {e1/e2, e2/e3, e3/e4, e4/e5} \draw[arr] (\a) -- node[right, font=\scriptsize] {pool} (\b);
+  \draw[arr] (e5) -| (d4);
+  \draw[arr] (d4) -- (d3); \draw[arr] (d3) -- (d2); \draw[arr] (d2) -- (d1);
+  \foreach \a/\b in {e1/d1, e2/d2, e3/d3, e4/d4} \draw[skp] (\a) -- (\b);
+  % heads
+  \node[hd, right=1.2cm of d1, yshift=1.55cm] (hc) {\textbf{Class head}\\4 maps (bg, RBC, WBC, PLT)};
+  \node[hd, right=1.2cm of d1, yshift=0.0cm] (hk) {\textbf{Centre head}\\3 heatmaps};
+  \node[hd, right=1.2cm of d1, yshift=-1.55cm] (hs) {\textbf{Size head}\\3 maps, log diameter};
+  \foreach \h in {hc, hk, hs} \draw[arr] (d1.east) -- (\h.west);
+  % outputs
+  \node[res, right=0.7cm of hc] (oc) {Class mask\\(cell type of each pixel)};
+  \node[res, right=0.7cm of hk] (ok) {Peak finding\\$\Rightarrow$ \textbf{counts} and cell positions};
+  \node[res, right=0.7cm of hs] (os) {Read at each peak\\$\Rightarrow$ \textbf{diameter} of every cell};
+  \node[res, below=0.45cm of os] (of) {Uncertain peaks\\$\Rightarrow$ \textbf{review flag}};
+  \draw[arr] (hc) -- (oc); \draw[arr] (hk) -- (ok); \draw[arr] (hs) -- (os);
+  \draw[arr] (ok.east) -- ++(0.25,0) |- (of.east);
+\end{tikzpicture}}
+\caption[The proposed architecture, HemaPeak]{The proposed architecture, HemaPeak. Blocks give channels @ resolution. Each conv block is two $3{\times}3$ convolutions with batch normalisation and ReLU; skip connections (dashed) are plain concatenations. The three heads read the last decoder layer. There is no edge head, atrous bottleneck or attention gate.}
+\label{fig:p_arch}
+\end{figure}
+
+\subsection{Backbone}
+The encoder has five stages of two $3\times3$ convolutions with batch normalisation and ReLU, with widths 32, 64, 128, 256 and 512 and $2\times2$ max pooling between them. The decoder has four stages; each upsamples by a $2\times2$ transposed convolution, concatenates the encoder features of the same resolution, and applies a conv block. With half the widths of EAU-Net and no AWARE block or attention gates, the network has 7.8M parameters, a fifth of EAU-Net's 42.0M.
+
+\subsection{Output Heads}
+Each head is a $3\times3$ convolution to 32 channels with batch normalisation and ReLU, followed by a $1\times1$ convolution, applied to the last decoder layer at full resolution.
+\begin{itemize}
+    \item \textbf{Class head} (4 channels, softmax): background, red cell, white cell, platelet. It gives the class mask and decides which class a centre peak belongs to when a peak must lie inside its class mask.
+    \item \textbf{Centre head} (3 channels, sigmoid): one heatmap per cell class, trained to peak at the centre of every annotated box (E14). Its output bias starts at $\log(0.01/0.99)$, so that early training is not swamped by the 65,000 background pixels per image.
+    \item \textbf{Size head} (3 channels, linear): the logarithm of the cell diameter in pixels, per class, read at each centre. It is new: EAU-Net predicts no sizes.
+\end{itemize}
+The cell-border (edge) head of EAU-Net is removed. Borders were needed only to split touching cells for the watershed. Centre counting does not use them, and keeping the edge loss as a training aid did not lower the count error (P1, step D).
+
+\subsection{Comparison with the Current Network}
+Table~\ref{tab:p_compare} lists every part of the current network and what HemaPeak does with it.
+
+\begin{table}[!htb]
+\caption{What HemaPeak removes, keeps and adds, with the evidence}
+\label{tab:p_compare}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.0cm}|L{3.0cm}|L{3.0cm}|L{4.2cm}|}
+\hline
+\textbf{Part} & \textbf{EAU-Net (+ centres)} & \textbf{HemaPeak} & \textbf{Evidence} \\
+\hline\hline
+Widths & 64--1024 (42.0M) & 32--512 (7.8M) & P1: no loss in accuracy \\ \hline
+Bottleneck & AWARE: atrous rates 1/6/12/18 + SE & Plain conv block & E3, E5, P1 \\ \hline
+Skip connections & Attention gates & Concatenation & E3, P1 \\ \hline
+Edge head & Required for counting & Removed & P1 (step D) \\ \hline
+Counting & Watershed + fragment filter + lens merge (6 settings per class) & Centre peaks (2 settings per class + mask condition) & E4, E12, E14 \\ \hline
+Cell size & -- & Size head & New (P4) \\ \hline
+Uncertainty & -- & Review flag from uncertain peaks & New (P4) \\ \hline
+Colour & Optional & Colour augmentation always & E10 \\ \hline
+New laboratory & -- & Replay with 5 labelled images & E15 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Training Objective}\label{sec:p_loss}
+Let $\hat{y}$ be the class probabilities, $\hat{H}_c$ the centre heatmap and $\hat{s}_c$ the log-diameter map of class $c$, and $H_c$, $s_c$ their targets. The centre target places a Gaussian with standard deviation one tenth of the box size at every box centre (taking the maximum where Gaussians meet); the size target is $s_c(p)=\log d$ at the centre pixel $p$ of every box of class $c$, where $d$ is the mean of the box width and height. The loss is
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\mathrm{CE}}(\hat{y}) + \mathcal{L}_{\mathrm{Dice}}(\hat{y}) + \mathcal{L}_{\mathrm{focal}}(\hat{H}, H) + \lambda_s \frac{1}{N}\sum_{c}\sum_{p\in P_c} \left|\hat{s}_c(p) - s_c(p)\right|,
+\label{eq:p_loss}
+\end{equation}
+where $\mathcal{L}_{\mathrm{focal}}$ is CenterNet's penalty-reduced focal loss~\cite{zhou2019centernet}, $P_c$ the set of box centres of class $c$, $N$ the number of boxes, and $\lambda_s=1$. The size is regressed in log space so that an error of 10\% costs the same for a platelet as for a white cell. The pseudo-masks for the class head are the ellipse and GrabCut masks of the current method (E9 showed SAM masks give no gain).
+
+Training follows the recipe of Table~\ref{tab:x_recipe}, with the colour augmentation of E10 always on. Box centres travel through every geometric augmentation as keypoints, so the centre and size targets stay aligned with the augmented image.
+
+\section{Inference}\label{sec:p_infer}
+Algorithm~\ref{alg:p_infer} gives the inference procedure. The counting settings, a peak threshold $t_c$, a window size $w_c$ and whether a peak must lie inside the class mask ($m_c$), are chosen per class on the validation split.
+
+\begin{algorithm}[!htb]
+\caption{HemaPeak inference on one smear image}
+\label{alg:p_infer}
+\begin{algorithmic}[1]
+\Require image $I$; counting settings $(t_c, w_c, m_c)$ per class $c\in\{\text{RBC},\text{WBC},\text{PLT}\}$
+\State Resize $I$ to $256\times256$ and normalise
+\State Run the network on the $T$ flips and rotations of $I$ ($T=8$, or $T=1$ for speed); undo each transform and average the class probabilities, the centre heatmaps $\hat{H}_c$ and the log-diameters $\hat{s}_c$
+\State $M \gets \arg\max$ of the class probabilities \Comment{class mask}
+\For{each class $c$}
+    \State $P_c \gets$ local maxima of $\hat{H}_c$ in a $w_c\times w_c$ window with value $\geq t_c$ (and inside $M=c$ if $m_c$)
+    \State $n_c \gets |P_c|$ \Comment{the count}
+    \State $d(p) \gets \exp \hat{s}_c(p)$ for every $p \in P_c$ \Comment{diameter of each cell}
+\EndFor
+\State $u \gets$ number of red-cell peaks with $|\hat{H}_{\mathrm{RBC}}(p) - t_{\mathrm{RBC}}| < 0.15$ \Comment{review flag}
+\State \Return counts $n_c$, cells $(p, c, d(p))$, class mask $M$, flag $u$
+\end{algorithmic}
+\end{algorithm}
+
+Two overlapping cells always have two distinct centres, so no border has to be drawn and no fragment filter or lens merge is needed. For display, each counted cell can be drawn as a circle of its predicted diameter, or its pixels can be found by a watershed of the class mask seeded at the peaks.
+
+The \textbf{review flag} counts the red-cell peaks whose height is close to the threshold, that is, the cells the model is unsure about. An image with many such peaks is one where a small change of threshold changes the count, and can be shown to a technician for checking.
+
+\section{Adapting to a New Laboratory}\label{sec:p_adapt}
+For a laboratory whose images differ in more than colour, HemaPeak is adapted with $k=5$ images annotated with boxes (a few minutes of work), using replay as in E15: 400 steps at a learning rate of $3\times10^{-5}$, with half of every batch drawn from a stored set of earlier training images so that the earlier laboratories are not forgotten. The counting settings stay fixed. E15 showed that this fixes a crowded new source (BCCD: 4.17 to 1.28) without forgetting. With the watershed model, adaptation did not help on the overlap-heavy BCDD, because the new images re-taught the lens over-count (E12). HemaPeak counts by centres, so P6 tests whether adaptation now helps there too.
+
+\section{Experimental Validation of the Design}\label{sec:p_valid}
+Every design decision is tested below, in the structure of Chapter~\ref{chap:experiments}.
+
+\input{chapters/5/validation}

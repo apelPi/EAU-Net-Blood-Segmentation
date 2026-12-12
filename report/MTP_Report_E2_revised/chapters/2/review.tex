@@ -1,0 +1,95 @@
+\section{Background}\label{sec:lr_background}
+\noindent \textbf{Classical image processing.} The first automated counters thresholded the image (Otsu's method~\cite{otsu1979} and colour-space rules) and separated touching cells with morphology and the watershed transform~\cite{vincent1991}. Examples include masking plus watershed for RBCs~\cite{sharif2012}, morphology-based RBC counting~\cite{maji2015} and fetal/maternal RBC counting~\cite{ge2014}. These methods need hand-tuned thresholds and are fragile under changes in stain and illumination.
+
+\noindent \textbf{Object detection.} Detectors such as Faster R-CNN~\cite{ren2017faster} and YOLO~\cite{redmon2016yolo} predict one box per cell, and the count is the number of boxes kept. Two thresholds decide that number: a confidence threshold, and the overlap threshold of non-maximum suppression (NMS), which removes boxes that overlap a higher-scoring box. In crowded scenes, NMS can remove genuine neighbours, and Soft-NMS~\cite{bodla2017softnms} and Repulsion Loss~\cite{wang2018repulsion} were proposed for this case.
+
+\noindent \textbf{Semantic segmentation.} Fully convolutional networks~\cite{long2015fcn} and U-Net~\cite{ronneberger2015unet} predict a class for every pixel; nnU-Net~\cite{isensee2021nnunet} automates their configuration. Three building blocks are used in this project: atrous (dilated) convolution, which widens the receptive field without losing resolution, as in DeepLab~\cite{chen2018deeplab}; Squeeze-and-Excitation (SE) channel attention~\cite{hu2018senet}; and attention gates on U-Net skip connections~\cite{oktay2018attention}. Area-based losses such as cross-entropy and Dice give little weight to the thin boundary between touching cells, so adjacent cells tend to merge into one region.
+
+\noindent \textbf{Boundary-aware and instance segmentation.} DCAN~\cite{chen2016dcan} added a contour branch to a segmentation network to separate touching glands, and HoVer-Net~\cite{graham2019hovernet} regresses horizontal and vertical distance maps to split touching nuclei. StarDist~\cite{schmidt2018stardist} predicts a star-convex polygon per pixel, Cellpose~\cite{stringer2021cellpose} predicts gradient flows that lead to cell centres, and Mask R-CNN~\cite{he2017maskrcnn} predicts a mask inside each detected box. All of these need pixel-level instance labels for training. Cellpose-SAM~\cite{pachitariu2025cpsam} combines the Cellpose framework with SAM's image encoder into a generalist cell segmenter that can be used without retraining. CenterNet~\cite{zhou2019centernet} detects objects as the peaks of a predicted centre heatmap, which needs only box annotations.
+
+\noindent \textbf{Learning from boxes.} GrabCut~\cite{rother2004grabcut} turns a box into a foreground mask by iterated graph cuts, and BoxInst~\cite{tian2021boxinst} learns instance masks from box annotations alone. The Segment Anything Model (SAM)~\cite{kirillov2023sam} segments an object from a box prompt; MedSAM~\cite{ma2024medsam} adapts it to medical images and MobileSAM~\cite{zhang2023mobilesam} is a lightweight variant.
+
+\noindent \textbf{Counting without instances and robustness.} Density-map regression such as CSRNet~\cite{li2018csrnet} estimates counts without delineating objects, which handles crowding but gives no cell shapes. Differences in stain, scanner and preparation shift the image distribution between laboratories. Colour (stain) normalisation maps every image to a reference appearance, either by matching colour statistics in Lab space~\cite{reinhard2001color} or by estimating stain vectors~\cite{macenko2009,vahadane2016}. Domain-adversarial training (DANN)~\cite{ganin2016dann} learns features that do not reveal the domain. Continual learning adapts a model to data from a new site while limiting catastrophic forgetting of earlier data, for example with elastic weight consolidation~\cite{kirkpatrick2017ewc} or learning without forgetting~\cite{li2018lwf}.
+
+\noindent \textbf{On-device deployment.} Mobile-efficient architectures such as MobileNetV2~\cite{sandler2018mobilenetv2} and integer quantisation~\cite{jacob2018quant} allow convolutional networks to run on phones, which is what makes image-based counting practical at the point of care.
+
+\section{Key Related Research}\label{sec:lr_related}
+\noindent \textbf{Gan \emph{et al.}}~\cite{gan2024txlpbc} built TXL-PBC by curating and re-annotating four public sources (BCCD, BCDD, PBC and Raabin-WBC) into 1,260 images with 18,143 boxes for WBCs, RBCs and platelets, and reported detector baselines including YOLOv5s, YOLOv8s, YOLOv11s, SSD, Faster R-CNN and RetinaNet. Its limitation, for counting, is that baselines are reported as mAP and the annotations are boxes only.
+
+\noindent \textbf{Alam and Islam}~\cite{alam2019} counted blood cells with a YOLO detector on BCCD, and \textbf{Dra{\l}us \emph{et al.}}~\cite{dralus2021} used RetinaNet. \textbf{Guo and Zhang}~\cite{guo2023} and \textbf{Wu \emph{et al.}} (SDE-YOLO)~\cite{wu2023sde} improved YOLOv5 for blood cells. Their limitation is that they evaluate detection quality; how the count error depends on the detector's thresholds, especially in dense smears, is not studied.
+
+\noindent \textbf{Bai \emph{et al.}}~\cite{bai2023} combined U-Net++ segmentation with YOLOv5 detection for blood cell counting, and \textbf{Benaissa \emph{et al.}}~\cite{benaissa2024} used multiclass semantic segmentation for cells with close boundaries and overlap. Their limitation is that segmentation is trained with area losses and needs pixel labels, and separation of touching red cells is not evaluated as a count against annotated cells.
+
+\noindent \textbf{Dhieb \emph{et al.}}~\cite{dhieb2019} counted and classified blood cells with Mask R-CNN, and \textbf{Kadivar \emph{et al.}}~\cite{kadivar2026} combined nnU-Net segmentation with a watershed to count overlapping, sickling red cells in microfluidic assays. Their limitation is that both need pixel-level (instance) annotations.
+
+\noindent \textbf{Tyagi \emph{et al.}} (BoxCell)~\cite{tyagi2025boxcell} use SAM with box prompts to create pseudo-masks for training a cell segmenter from box supervision. Its limitation, for this project, is that it targets mask quality, not counting of overlapping blood cells.
+
+\noindent \textbf{Jain} (EAU-Net)~\cite{lokesh2026eaunet} proposed the Edge-Aware Attention U-Net for blood cell segmentation and counting on TXL-PBC: an attention U-Net with a multi-scale atrous bottleneck (AWARE), a parallel edge branch supervised by boundary maps, hybrid pseudo-masks (ellipses for RBCs, GrabCut for WBCs and platelets), and distance-transform watershed counting. It addresses the merging of touching cells and the lack of pixel labels within one pipeline, and is the base method of this project. Table~\ref{tab:comparison} compares these works.
+
+\begin{table}[!htb]
+\caption{Comparison of the related works}
+\label{tab:comparison}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{|L{2.7cm}|L{2.6cm}|C{1.8cm}|C{1.3cm}|L{2.0cm}|L{2.2cm}|}
+\hline
+\textbf{Work} & \textbf{Approach} & \textbf{Separates touching cells} & \textbf{Box labels only} & \textbf{Count metric} & \textbf{Evaluation} \\
+\hline\hline
+Detectors~\cite{alam2019,dralus2021,guo2023,wu2023sde} & Box detection + NMS & Partly & Yes & Mostly mAP & BCCD and similar \\ \hline
+TXL-PBC~\cite{gan2024txlpbc} & Dataset + detector baselines & Partly & Yes & mAP & TXL-PBC \\ \hline
+U-Net++ and YOLO~\cite{bai2023}; multiclass segmentation~\cite{benaissa2024} & Semantic segmentation & No & No & Varies & Single dataset \\ \hline
+DCAN~\cite{chen2016dcan}, HoVer-Net~\cite{graham2019hovernet} & Contour / distance branches & Yes & No & Instance metrics & Histopathology \\ \hline
+Mask R-CNN~\cite{dhieb2019}, nnU-Net + watershed~\cite{kadivar2026} & Instance segmentation & Yes & No & Counts & Single dataset \\ \hline
+BoxCell~\cite{tyagi2025boxcell} & SAM pseudo-masks from boxes & Via SAM & Yes & Mask metrics & Cell datasets \\ \hline
+EAU-Net~\cite{lokesh2026eaunet} & Attention U-Net + edge branch + watershed & Yes & Yes & Count MAE & TXL-PBC \\ \hline
+Cellpose-SAM~\cite{pachitariu2025cpsam} & Generalist flows + SAM encoder & Yes & No & Instance metrics & Many microscopy sets \\ \hline
+\textbf{This project} & EAU-Net with instance-aware edges; learned centres & Yes & Yes & Count MAE + bias + CI, held out & TXL-PBC, per source and unseen sources \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Research Gaps}\label{sec:lr_gap}
+Learned blood-cell analysis localises cells well, but counting overlapping red cells from box-annotated data, and measuring that count honestly, remains open. The specific gaps are:
+\begin{itemize}
+    \item \textbf{G1 -- Detector counts are rarely evaluated.} Papers report mAP, yet the count depends on a confidence threshold that mAP does not test.
+    \item \textbf{G2 -- Segmentation merges touching cells,} and box-derived borders cannot represent overlapping cells (shown in this report for translucent red cells).
+    \item \textbf{G3 -- No pixel labels at scale.} Blood datasets provide boxes; box-derived masks impose a fixed shape such as an ellipse.
+    \item \textbf{G4 -- Weak evaluation practice.} Count error on held-out data, with uncertainty and bias, is rarely reported.
+    \item \textbf{G5 -- Single-dataset evaluation.} Robustness to a new laboratory's stain and microscope is rarely tested.
+    \item \textbf{G6 -- No point-of-care deployment.} Methods are rarely packaged for the low-cost devices that motivate them.
+\end{itemize}
+
+\section{Problem Formulation}\label{sec:formulation}
+Let $I$ be a smear image with $K=3$ cell classes (RBC, WBC, platelet) and $B_k(I)$ its set of annotated boxes of class $k$. The ground-truth count is $n_k(I)=|B_k(I)|$, one cell per box. Given training images annotated with boxes only, a method must output counts $\hat{n}_k(I)$ and a mask for each cell. Over a test set $\mathcal{T}$ it is judged by the count mean absolute error and the signed bias:
+\begin{equation}
+\MAE_k = \frac{1}{|\mathcal{T}|}\sum_{I\in\mathcal{T}} \big|\hat{n}_k(I) - n_k(I)\big|, \qquad
+\mathrm{Bias}_k = \frac{1}{|\mathcal{T}|}\sum_{I\in\mathcal{T}} \big(\hat{n}_k(I) - n_k(I)\big).
+\label{eq:mae}
+\end{equation}
+The method must keep a low error on images from a source that is absent from training.
+
+\section{Thesis Objectives}\label{sec:objectives}
+The six objectives of the project, and the evaluation at which each is answered, are listed in Table~\ref{tab:objectives}.
+
+\begin{table}[!htb]
+\caption{Objectives and the evaluation at which each is answered}
+\label{tab:objectives}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{0.6cm}|L{8.6cm}|L{4.6cm}|}
+\hline
+\textbf{No.} & \textbf{Objective} & \textbf{Evaluation} \\
+\hline\hline
+1 & Formulate counting from box-annotated smears with a held-out, count-based protocol & Evaluation 1 (completed) \\ \hline
+2 & Implement EAU-Net with instance-aware edge supervision and edge-guided counting & Evaluation 1 (completed) \\ \hline
+3 & Compare with segmentation, detection and generalist baselines; ablations & Evaluation 1; Cellpose-SAM in Evaluation 2 \\ \hline
+4 & Improve counting of overlapping cells: SAM pseudo-masks and learned instance separation & SAM masks: \textbf{Evaluation 2}; learned centres: Evaluation 3 \\ \hline
+5 & Improve performance on unseen sources: colour normalisation and continual learning & Colour: \textbf{Evaluation 2}; continual learning: Evaluation 3 \\ \hline
+6 & Develop a mobile application for the framework & Final evaluation \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}

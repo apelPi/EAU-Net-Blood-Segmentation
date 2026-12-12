@@ -1,0 +1,117 @@
+\section{Proposed Hypothesis}\label{sec:hypothesis}
+The work of this evaluation tests four hypotheses:
+\begin{itemize}
+    \item \textbf{H1.} Masks from a box-prompted SAM follow red-cell outlines better than ellipses, and training on them lowers the count error.
+    \item \textbf{H2.} The error on a source unseen in training is mostly caused by its stain colour, so colour normalisation or colour augmentation closes most of the gap.
+    \item \textbf{H3.} The over-count on BCDD is caused by how overlapping cells are cut, not by missing annotations, and can be removed in the labels or in the counter.
+    \item \textbf{H4} (early test of the next phase). Counting from learned cell centres, which boxes define even for overlapping cells, is more accurate than cutting masks along predicted borders; and a few labelled images from a new laboratory, with replay of earlier images, adapt the model without forgetting.
+\end{itemize}
+
+\section{Dataset Used}\label{sec:dataset}
+\subsection{TXL-PBC}
+TXL-PBC~\cite{gan2024txlpbc} combines 1,260 peripheral smear images from four public sources, re-annotated with boxes for red cells, white cells and platelets, and split 882/252/126 into training, validation and test images. The sources differ in stain, microscope, camera and crowding (Table~\ref{tab:dataset}), which is what the leave-one-source-out experiments exploit.
+
+\begin{table}[!htb]
+\caption{The four sources of TXL-PBC}
+\label{tab:dataset}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{2.6cm}|C{2.0cm}|C{2.2cm}|C{3.0cm}|C{3.0cm}|}
+\hline
+\textbf{Source} & \textbf{Images} & \textbf{Test images} & \textbf{Red cells per image} & \textbf{Red cells in clumps of 5+} \\
+\hline\hline
+BCCD & 160 & 18 & 19.9 & 8\% \\ \hline
+BCDD & 100 & 14 & 16.3 & 65\% \\ \hline
+PBC & 500 & 50 & 12.7 & 5\% \\ \hline
+Raabin-WBC & 500 & 44 & 10.3 & 4\% \\ \hline
+\textbf{Total} & \textbf{1,260} & \textbf{126} & & \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Hand-Traced Check Set}
+All segmentation scores so far compare predictions with masks derived from boxes. To measure true cell shape, 40 validation and test images, stratified by source and crowding (about 650 cells), were pre-filled with box-prompted SAM outlines and are being corrected by hand in LabelMe~\cite{labelme}. The rules are to outline only what is visible, to include the pale centre of a red cell, to extend white-cell outlines to the edge of the cytoplasm, and to split an overlap with a straight line when it cannot be seen which cell lies on top. The annotation is in progress.
+
+\section{Methodology}\label{sec:method}
+Figure~\ref{fig:pipeline} shows the pipeline. Boxes become pseudo-masks; the network predicts class masks, cell borders and, in the next-phase variant, cell centres; the counting stage turns these into counts.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}[
+    font=\small,
+    box/.style={draw, rounded corners=3pt, align=center, minimum height=1.35cm, text width=3.2cm, fill=white},
+    acc/.style={box, draw=orange!70!black, fill=orange!8, thick},
+    new/.style={box, draw=blue!60!black, fill=blue!6, thick},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, gray!70!black}]
+  \node[box] (box) {\textbf{Box annotations}\\[1pt]{\footnotesize TXL-PBC}};
+  \node[new, right=0.6cm of box] (pm) {\textbf{Pseudo-masks}\\[1pt]{\footnotesize ellipse or SAM (RBC), GrabCut (WBC, PLT)}};
+  \node[acc, right=0.6cm of pm] (net) {\textbf{EAU-Net}\\[1pt]{\footnotesize class head, edge head, centre head}};
+  \node[new, below=1.0cm of net] (cnt) {\textbf{Counting}\\[1pt]{\footnotesize edge-guided watershed + lens merge, or centre peaks}};
+  \node[box, left=0.6cm of cnt] (out) {\textbf{Counts and masks}\\[1pt]{\footnotesize per image}};
+  \node[new, left=0.6cm of out] (col) {\textbf{New laboratory}\\[1pt]{\footnotesize colour augmentation; replay with $k$ images}};
+  \draw[arr] (box) -- (pm);
+  \draw[arr] (pm) -- (net);
+  \draw[arr] (net) -- node[right, font=\scriptsize] {8-fold TTA} (cnt);
+  \draw[arr] (cnt) -- (out);
+  \draw[arr, dashed] (col) -- (out);
+\end{tikzpicture}
+\caption[Overview of the steps involved in the project]{Overview of the steps involved in the project. Orange: the network of the first evaluation. Blue: the parts studied in this evaluation.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{EAU-Net}
+EAU-Net~\cite{lokesh2026eaunet} is a U-Net~\cite{ronneberger2015unet} encoder--decoder with widths from 64 to 1024 channels (42.0M parameters at $256\times256$ input). Its bottleneck (AWARE) runs four parallel atrous convolutions~\cite{chen2018deeplab} with dilation rates 1, 6, 12 and 18, fuses them and recalibrates the channels with Squeeze-and-Excitation~\cite{hu2018senet}; attention gates~\cite{oktay2018attention} filter the skip connections. Two heads read the last decoder layer: a class head (background, RBC, WBC, platelet) and an edge head that predicts the probability that a pixel lies on a cell border. The loss is
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\mathrm{CE}} + \mathcal{L}_{\mathrm{Dice}} + \mathcal{L}_{\mathrm{BCE}}^{w_+=10}(\text{edge}).
+\end{equation}
+
+\subsection{Pseudo-Masks and Edge Targets}
+Each red-cell box becomes the ellipse inscribed in it, and each white-cell or platelet box a GrabCut~\cite{rother2004grabcut} mask. Every box also gets its own identifier in an instance map, and the edge target is the morphological gradient of that instance map, so the seam between two touching cells is labelled as an edge. In the \textbf{SAM variant}, every red-cell box prompts MobileSAM~\cite{zhang2023mobilesam}; the SAM mask replaces the ellipse when it covers most of the box and little outside it, otherwise the ellipse is kept. In the \textbf{outer-outline variant}, edge labels are removed inside every region covered by two or more red-cell ellipses, keeping only the outline of each group of overlapping cells.
+
+\subsection{Edge-Guided Counting and the Lens Merge}\label{sec:m_lens}
+At test time the class and edge probabilities are averaged over the eight flips and rotations of the image. For each class, the mask is cut along predicted edges above a threshold $\tau_e$, fragments smaller than $A_{\min}$ are dropped, and one marker is placed per distance-transform peak above a fraction $\rho$ of its region's maximum; the number of markers is the count. $\tau_e$, $\rho$ and $A_{\min}$ are tuned per class on the validation split.
+
+The \textbf{lens merge} is added in this evaluation. A counted piece is treated as an overlap lens when it touches at least two other pieces, has almost no background in a 4-pixel band around it, and is no larger than a set multiple of its smallest neighbour; it is then merged into the neighbour with which it shares the longest border instead of being counted. The two settings are tuned on validation, with ``no merge'' as one option.
+
+\subsection{Colour Normalisation and Colour Augmentation}
+\textbf{Reinhard normalisation}~\cite{reinhard2001color} shifts the mean and standard deviation of every image's Lab channels to reference values computed on the training images, at training and at test time. \textbf{Colour augmentation} leaves test images unchanged and randomises hue ($\pm20$), saturation ($\pm40$), value ($\pm25$), per-channel shifts ($\pm25$) and gamma (0.7--1.4) during training.
+
+\subsection{Learned Cell Centres}
+A third head, of the same form as the edge head, predicts one heatmap per class. Its target places a Gaussian at the centre of every annotated box, with standard deviation one tenth of the box size, taking the maximum where Gaussians meet, as in CenterNet~\cite{zhou2019centernet}. Box centres are carried through the geometric augmentations as keypoints, and the head is trained with CenterNet's penalty-reduced focal loss added to the loss above. The count is the number of local maxima of the heatmap above a threshold; the threshold, the size of the local window and whether a peak must lie in the predicted class mask are tuned on validation. Two overlapping cells always have two distinct centres, so no border has to be drawn between them.
+
+\subsection{Continual Learning for a New Laboratory}
+A model trained without a source is adapted to $k\in\{5,20\}$ labelled training images of that source for 400 steps at a learning rate of $3\times10^{-5}$, by four methods: plain fine-tuning; \textbf{replay}, which fills half of every batch with images of the earlier sources; elastic weight consolidation (EWC)~\cite{kirkpatrick2017ewc}, which penalises changes to weights important for the earlier sources; and learning without forgetting (LwF)~\cite{li2018lwf}, which keeps the outputs close to those of the unadapted model. The counting parameters are kept fixed.
+
+\section{Analytical Validation}\label{sec:validation}
+Every result follows one protocol. Counting parameters and checkpoints are chosen on the validation split, and the test split is scored once. The ground truth is the number of annotated boxes. Each error is reported with a 95\% confidence interval from 2,000 bootstrap resamples of the test images. Two methods scored on the same images are compared by a paired bootstrap of the difference in error; a difference is called established only when its interval excludes zero. The main comparisons are repeated with three training seeds (42, 1 and 2).
+
+\section{Data Processing}\label{sec:processing}
+Images are resized to $256\times256$ and normalised with the ImageNet mean and standard deviation. Training applies random flips, $90^\circ$ rotations, small affine transforms ($\pm5\%$ shift and scale, $\pm15^\circ$), brightness and contrast changes and elastic deformation, applied identically to the image, the masks and the box centres. Edge and centre targets are computed after augmentation, so they stay aligned with the augmented image. Pseudo-masks are computed once, before training.
+
+\section{Technologies Used for Implementation}\label{sec:tech}
+Table~\ref{tab:tech} lists the libraries and tools used. All experiments were run on a local laptop.
+
+\begin{table}[!htb]
+\caption{Tools and technologies used for implementation}
+\label{tab:tech}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{3.6cm}|L{9.4cm}|}
+\hline
+\textbf{Technology} & \textbf{Purpose} \\
+\hline\hline
+Python 3.12 & Language of the whole pipeline \\ \hline
+PyTorch 2.14 (CUDA 12.6) & Network, training with mixed precision, inference \\ \hline
+Albumentations 2.0 & Augmentation of images, masks and keypoints \\ \hline
+OpenCV, SciPy, NumPy & Pseudo-masks, distance transform, watershed, Reinhard normalisation \\ \hline
+MobileSAM & Box-prompted red-cell pseudo-masks \\ \hline
+Cellpose 4.2 (Cellpose-SAM) & Generalist segmentation baseline \\ \hline
+LabelMe & Hand-tracing of the check set \\ \hline
+LaTeX (MiKTeX) & Report and slides \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}

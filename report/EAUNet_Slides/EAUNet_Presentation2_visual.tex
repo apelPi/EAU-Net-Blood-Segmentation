@@ -1,0 +1,284 @@
+\documentclass[aspectratio=169,11pt,xcolor=table]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,booktabs,array,multirow}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+% ---------------------------------------------------------------- Theme (same as Presentation 1)
+\usetheme{default}
+\definecolor{navy}{HTML}{16213A}
+\definecolor{rust}{HTML}{B4400B}
+\definecolor{mist}{HTML}{ECEFF3}
+\definecolor{ink}{HTML}{3F4A5A}
+\definecolor{peach}{HTML}{FBEADF}
+\definecolor{leaf}{HTML}{2E7D4F}
+\setbeamercolor{normal text}{fg=navy}
+\setbeamercolor{frametitle}{fg=white,bg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{subtitle}{fg=rust}
+\setbeamercolor{structure}{fg=rust}
+\setbeamercolor{itemize item}{fg=rust}
+\setbeamercolor{itemize subitem}{fg=rust}
+\setbeamercolor{block title}{fg=white,bg=navy}
+\setbeamercolor{block body}{fg=navy,bg=mist}
+\setbeamercolor{block title alerted}{fg=white,bg=rust}
+\setbeamercolor{block body alerted}{fg=navy,bg=peach}
+\setbeamercolor{footline}{fg=ink}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.4ex,dp=1.2ex,leftskip=0.6cm,rightskip=0.6cm]{frametitle}%
+    \usebeamerfont{frametitle}\insertframetitle\hfill\raisebox{-0.35ex}{\includegraphics[height=2.6ex]{figures/logo.jpeg}}%
+  \end{beamercolorbox}}
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox{%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1.2ex,leftskip=0.6cm,rightskip=0.6cm]{footline}%
+    \scriptsize Aditya Bharadwaj (2022IMT008) \quad\textbar\quad Edge-Aware Segmentation for Counting Overlapping Blood Cells\hfill\insertframenumber\,/\,\inserttotalframenumber
+  \end{beamercolorbox}}}
+\setlength{\leftmargini}{1.2em}
+
+\newcommand{\src}[1]{{\color{ink}\scriptsize[#1]}}
+\newcommand{\hl}[1]{{\color{rust}\textbf{#1}}}
+\newcommand{\good}[1]{{\color{leaf}\textbf{#1}}}
+
+\title{Edge-Aware Segmentation for Counting\\Overlapping Blood Cells in Peripheral Smear Images}
+\subtitle{MTP Evaluation 2: Pseudo-Masks, Unseen Sources and Overlapping Cells}
+\author{Aditya Bharadwaj \quad (2022IMT008)}
+\institute{Supervisor: Dr. Sunil Kumar\\Department of Information Technology\\ABV-Indian Institute of Information Technology and Management Gwalior}
+\date{December 2026}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \centering
+  \vspace{0.3cm}
+  \includegraphics[height=1.7cm]{figures/logo.jpeg}\\[0.4cm]
+  {\usebeamercolor[fg]{title}\Large\bfseries\inserttitle\par}
+  \vspace{0.25cm}
+  {\usebeamercolor[fg]{subtitle}\normalsize\insertsubtitle\par}
+  \vspace{0.5cm}
+  {\large\insertauthor\par}
+  \vspace{0.2cm}
+  {\small\color{ink}\insertinstitute\par}
+  \vspace{0.2cm}
+  {\small\color{ink}\insertdate}
+\end{frame}
+
+% 2
+\begin{frame}{Recap: Task, Data and Plan}
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/sources.jpg}\\[0.05cm]
+  {\scriptsize TXL-PBC: 1260 images from 4 sources that differ in stain, camera and crowding; boxes only}\\[0.2cm]
+  \raggedright
+  \begin{columns}[t,onlytextwidth]
+    \column{0.5\textwidth}
+    \begin{itemize}\small\setlength\itemsep{0.2em}
+      \item \textbf{EAU-Net:} learns cell masks + borders; a watershed cuts along borders and counts
+      \item \textbf{Evaluation 1:} RBC error \textbf{1.12}/image (YOLOv8s 1.36, U-Net 3.10)
+    \end{itemize}
+    \column{0.46\textwidth}
+    \begin{itemize}\small\setlength\itemsep{0.2em}
+      \item \textbf{Evaluation 2:} SAM pseudo-masks $\cdot$ unseen sources $\cdot$ check set
+      \item Tune on validation, test once, 95\% CIs, \textbf{3 seeds}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% 3
+\begin{frame}{RQ1: SAM Pseudo-Masks: Better Outlines, Same Count}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.5\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/sam_vs_ellipse.jpg}\\[0.05cm]
+    {\scriptsize image $\cdot$ ellipse masks $\cdot$ box-prompted MobileSAM}
+    \column{0.47\textwidth}
+    \small
+    \begin{itemize}\setlength\itemsep{0.25em}
+      \item \textbf{Visible:} SAM follows the real cell edge; ellipses spill onto neighbours
+    \end{itemize}
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      \textbf{Masks} & \textbf{RBC (3 seeds)} & \textbf{WBC} & \textbf{PLT} \\
+      \midrule
+      Ellipse & \textbf{1.03} $\pm$ 0.07 & \textbf{0.09} & 0.08 \\
+      SAM & 1.14 $\pm$ 0.03 & 0.19 & \textbf{0.06} \\
+      \bottomrule
+    \end{tabular}\\[0.2cm]
+    \begin{itemize}\setlength\itemsep{0.25em}
+      \item RBC difference $+0.10$ [$-0.05$, $+0.26$]: \hl{no established difference}
+      \item Shape quality $\rightarrow$ hand-traced check set (40 images, \textbf{in progress})
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% 4
+\begin{frame}{RQ2: Unseen Source: Colour Fixes Colour, Not Crowding}
+  \centering
+  \includegraphics[width=0.86\textwidth]{figures/rq2_bars.png}\\[0.1cm]
+  \raggedright
+  \begin{itemize}\small\setlength\itemsep{0.15em}
+    \item \textbf{Raabin-WBC (colour shift):} 2.16 $\rightarrow$ \good{0.75} with colour augmentation, $-1.41$ [$-2.07$, $-0.82$]
+    \item \textbf{BCCD (crowding):} \hl{no colour method helps} (4.17 $\rightarrow$ 4.67 / 4.83)
+  \end{itemize}
+  {\scriptsize Train without the source, tune on the others, score its test images. Single seed; BCCD/BCDD 14--18 images.}
+\end{frame}
+
+% 5
+\begin{frame}{RQ2: What It Looks Like}
+  \centering
+  \includegraphics[width=0.76\textwidth]{figures/unseen_example.jpg}\\[0.05cm]
+  \raggedright
+  \begin{itemize}\small\setlength\itemsep{0.15em}
+    \item \textbf{Top (Raabin-WBC, 11 cells):} the unseen model fragments the background (20); colour augmentation restores the count (11)
+    \item \textbf{Bottom (BCCD, 22 cells):} crowded, faint cells are missed with or without colour augmentation (15, 13)
+  \end{itemize}
+\end{frame}
+
+% 6
+\begin{frame}{RQ3: Why BCDD Is Over-Counted}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.42\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/bcdd_visible_arcs.jpg}\\[0.05cm]
+    {\scriptsize image $\cdot$ box ellipses $\cdot$ predicted edges}
+    \column{0.55\textwidth}
+    \small
+    \begin{itemize}\setlength\itemsep{0.25em}
+      \item \textbf{Visible:} cells are \textbf{translucent}, both outlines show $\rightarrow$ the network draws both $\rightarrow$ the lens becomes an extra piece
+      \item Main model: \textbf{+121} cells on 100 images, almost all in clumps of 5+
+    \end{itemize}
+    \footnotesize
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      \textbf{Source} & \textbf{RBCs in} & \textbf{Arc/outline} & \textbf{Lenses} \\
+      & \textbf{clumps 5+} & \textbf{contrast} & \textbf{$\geq$500 px} \\
+      \midrule
+      BCDD & \hl{65\%} & \hl{1.10} & \hl{32\%} \\
+      BCCD & 8\% & 0.97 & 14\% \\
+      PBC & 5\% & 0.53 & 29\% \\
+      Raabin & 4\% & 0.73 & 27\% \\
+      \bottomrule
+    \end{tabular}
+  \end{columns}
+\end{frame}
+
+% 7
+\begin{frame}{RQ3: Three Fixes for the Over-Count}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.4\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/lens_merge_example.jpg}\\[0.05cm]
+    {\scriptsize image $\cdot$ edges $\cdot$ pieces without / with lens merge (17 boxes: 26 $\rightarrow$ 20)}
+    \column{0.58\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/fixes_bars.png}
+    \raggedright
+    \begin{itemize}\footnotesize\setlength\itemsep{0.1em}
+      \item \textbf{Outer-outline labels:} arcs still drawn; test $+0.24$ [$+0.12$, $+0.36$]
+      \item \textbf{Lens merge:} main model 1.12 $\rightarrow$ 1.00; not reproducible across seeds
+      \item \textbf{Learned centres:} lowest error everywhere $\rightarrow$ the real fix
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% 8
+\begin{frame}{Early Phase 3: Counting from Learned Cell Centres}
+  \begin{columns}[c,onlytextwidth]
+    \column{0.52\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/centre_example.jpg}\\[0.05cm]
+    {\scriptsize image $\cdot$ predicted centre heatmap $\cdot$ counted centres (red) vs box centres (green)}
+    \column{0.45\textwidth}
+    \small
+    \begin{itemize}\setlength\itemsep{0.2em}
+      \item \textbf{Visible:} one peak per cell, even inside overlapping clumps (17 of 17 boxes)
+    \end{itemize}
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabular}{@{}lccc@{}}
+      \toprule
+      \textbf{Seed} & \textbf{Current} & \textbf{Centres} & \textbf{Diff.} \\
+      \midrule
+      42 & 1.12 & \textbf{0.77} & $-0.35$ \\
+      1 & 1.00 & \textbf{0.73} & $-0.27$ \\
+      2 & 0.98 & \textbf{0.82} & $-0.17$ \\
+      \midrule
+      Mean & 1.03 & \good{0.77} & \\
+      \bottomrule
+    \end{tabular}\\[0.15cm]
+    {\footnotesize BCDD 3.17 $\rightarrow$ \good{0.57}; WBC 0.09 $\rightarrow$ 0.02. Trained on box centres \src{Zhou 2019}.}
+  \end{columns}
+\end{frame}
+
+% 9
+\begin{frame}{Early Phase 3: Adapting to a New Laboratory}
+  \centering
+  \includegraphics[width=0.9\textwidth]{figures/continual_bars.png}\\[0.05cm]
+  \raggedright
+  \begin{itemize}\small\setlength\itemsep{0.15em}
+    \item Unseen-source model + \textbf{5 labelled images}; \textbf{replay} mixes old images into each batch (mean of 3 runs)
+    \item \textbf{BCCD} 4.17 $\rightarrow$ \good{1.28}, \textbf{Raabin-WBC} 2.16 $\rightarrow$ \good{0.77}, with \textbf{no forgetting}; plain fine-tuning forgets (+1.2 to +2.0)
+  \end{itemize}
+\end{frame}
+
+% 10
+\begin{frame}{Comparison with a Generalist Cell Segmenter}
+  \centering
+  \includegraphics[width=0.7\textwidth]{figures/cellpose_example.jpg}\\[0.05cm]
+  {\scriptsize A typical test image: Cellpose-SAM merges and misses cells (19 of 22); EAU-Net 22 of 22}\\[0.15cm]
+  \footnotesize
+  \renewcommand{\arraystretch}{1.15}
+  \tabcolsep=4pt
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Test error} & \textbf{Red cells} & \textbf{White cells} & \textbf{Platelets} & \textbf{All cells} \\
+    \midrule
+    Cellpose-SAM, zero-shot \src{Pachitariu 2025} & 1.75 & 0.14 & 0.36 & 2.25 \\
+    EAU-Net & \textbf{1.12} & \textbf{0.07} & \textbf{0.03} & \textbf{1.18} \\
+    Difference & $+0.63$ & $+0.06$ & $+0.33$ & $+1.08$ \\
+    {\scriptsize 95\% CI} & {\scriptsize [0.17, 1.21]} & {\scriptsize [0.00, 0.13]} & {\scriptsize [0.19, 0.47]} & {\scriptsize [0.54, 1.67]} \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% 11
+\begin{frame}{Summary and Plan}
+  \begin{columns}[t,onlytextwidth]
+    \column{0.52\textwidth}
+    \small
+    \textbf{Evaluation 2}
+    \begin{itemize}\setlength\itemsep{0.25em}
+      \item SAM masks: better outlines, \hl{same count}
+      \item Colour augmentation fixes \good{colour shift}, not \hl{crowding}
+      \item BCDD over-count: translucent overlaps $\rightarrow$ double arcs; label fix fails, lens merge partial
+      \item Cellpose-SAM counts worse than EAU-Net
+      \item \textbf{Early Phase 3:} learned centres \good{0.77}; 5 images + replay fix BCCD \good{1.28}
+    \end{itemize}
+    \column{0.45\textwidth}
+    \small
+    \textbf{Next}
+    \begin{itemize}\setlength\itemsep{0.25em}
+      \item \hl{In progress:} hand-traced check set; seeds 2--3 of the unseen-source table
+      \item \textbf{Evaluation 3:} learned centres + SAM masks + replay; unseen sources; external dataset
+      \item \textbf{Final:} compression, Android app, thesis
+    \end{itemize}
+  \end{columns}
+  \vspace{0.2cm}
+  \begin{block}{Lesson}
+    \small Boxes give one \textbf{centre} per cell even when cells overlap; borders inferred from boxes cannot.
+  \end{block}
+\end{frame}
+
+\begin{frame}[plain]
+  \centering
+  \vspace{2.2cm}
+  {\usebeamercolor[fg]{title}\Huge\bfseries Thank you}\\[0.6cm]
+  {\large Questions?}
+\end{frame}
+
+\end{document}

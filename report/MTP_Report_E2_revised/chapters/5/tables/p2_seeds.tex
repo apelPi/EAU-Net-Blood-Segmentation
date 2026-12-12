@@ -1,0 +1,17 @@
+\begin{table}[!htb]
+\caption{P2: HemaPeak against EAU-Net on the TXL-PBC test split, three training seeds (mean $\pm$ std)}
+\label{tab:p2_seeds}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.3cm}|C{0.9cm}|C{0.5cm}|C{1.7cm}|C{1.6cm}|C{2.0cm}|C{1.6cm}|C{1.6cm}|}
+\hline
+\textbf{Model} & \textbf{Params (M)} & \textbf{Runs} & \textbf{mDice} & \textbf{RBC error} & \textbf{RBC per seed} & \textbf{WBC error} & \textbf{PLT error} \\
+\hline\hline
+EAU-Net (watershed counter) & 42.0 & 3 & 0.860 $\pm$ 0.018 & 1.03 $\pm$ 0.07 & 1.12, 1.00, 0.98 & 0.087 $\pm$ 0.016 & 0.082 $\pm$ 0.056 \\ \hline
+EAU-Net + centre head & 42.0 & 3 & 0.856 $\pm$ 0.004 & 0.77 $\pm$ 0.04 & 0.77, 0.73, 0.82 & 0.021 $\pm$ 0.005 & 0.048 $\pm$ 0.008 \\ \hline
+HemaPeak & 7.8 & 3 & 0.822 $\pm$ 0.008 & 0.80 $\pm$ 0.03 & 0.83, 0.82, 0.76 & 0.063 $\pm$ 0.000 & 0.066 $\pm$ 0.026 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}

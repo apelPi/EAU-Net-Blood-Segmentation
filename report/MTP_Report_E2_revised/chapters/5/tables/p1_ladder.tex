@@ -1,0 +1,21 @@
+\begin{table}[!htb]
+\caption{P1: one change per step from EAU-Net + centres to HemaPeak (test split, seed 42, 95\% CI)}
+\label{tab:p1_ladder}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{0.5cm}|L{4.9cm}|C{1.1cm}|C{1.0cm}|C{2.4cm}|C{0.9cm}|C{0.9cm}|}
+\hline
+\textbf{Step} & \textbf{Model} & \textbf{Params (M)} & \textbf{mDice} & \textbf{RBC error} & \textbf{WBC} & \textbf{PLT} \\
+\hline\hline
+A & EAU-Net + centre head (E14) & 42.0 & 0.853 & 0.77 [0.57, 1.01] & 0.02 & 0.04 \\ \hline
+B & A without AWARE and attention gates & 31.4 & 0.844 & 0.79 [0.57, 1.05] & 0.05 & 0.05 \\ \hline
+C & B at half width & 7.9 & 0.833 & 0.86 [0.60, 1.19] & 0.06 & 0.07 \\ \hline
+D & C without the edge loss & 7.9 & 0.839 & 0.84 [0.58, 1.16] & 0.05 & 0.05 \\ \hline
+E & D with the size head (HemaPeak, no colour aug.) & 7.8 & 0.842 & 0.81 [0.56, 1.13] & 0.06 & 0.06 \\ \hline
+F & E with colour augmentation (HemaPeak) & 7.8 & 0.830 & 0.83 [0.63, 1.06] & 0.06 & 0.06 \\
+\hline
+\end{tabular}
+\end{center}
+{\footnotesize Count error is the mean absolute error per image; WBC and PLT errors are low for every step.\par}
+\end{table}

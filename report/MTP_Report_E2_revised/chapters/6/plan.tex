@@ -1,0 +1,35 @@
+\section{Timeline}\label{sec:timeline}
+Table~\ref{tab:timeline} shows the work completed so far and the work planned for the remaining evaluations.
+
+\begin{table}[!htb]
+\caption{Timeline of the project}
+\label{tab:timeline}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{7.4cm}|C{3.2cm}|C{2.4cm}|}
+\hline
+\textbf{Task} & \textbf{Period} & \textbf{Status} \\
+\hline\hline
+Literature review and problem formulation & July 2026 & Completed \\ \hline
+Re-implementation of EAU-Net, protocol, baselines and ablations (E1--E8) & August--October 2026 & Completed \\ \hline
+First evaluation & October 2026 & Completed \\ \hline
+SAM pseudo-masks, unseen-source study, BCDD diagnosis, Cellpose-SAM (E9--E13) & October--November 2026 & Completed \\ \hline
+Learned centres and continual learning (E14, E15) & November 2026 & Completed \\ \hline
+Proposed architecture HemaPeak: design and validation (Chapter~\ref{chap:proposed}) & December 2026 & Completed \\ \hline
+Hand-traced check set & November--December 2026 & In progress \\ \hline
+Second evaluation (this report) & December 2026 & Current \\ \hline
+HemaPeak: external dataset, more seeds, adaptation study & Evaluation 3 (March 2027) & Planned \\ \hline
+HemaPeak on the phone (INT8), Android application, thesis writing & Final evaluation (May 2027) & Planned \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Pending Tasks}\label{sec:pending}
+\begin{itemize}
+    \item Complete the hand-traced check set and score the pseudo-masks and the models, including HemaPeak's class masks and predicted diameters, against true cell outlines.
+    \item Evaluate HemaPeak on an external dataset outside TXL-PBC, with and without five-image adaptation.
+    \item Quantise HemaPeak to INT8, build the Android application, and measure on-phone accuracy, speed and memory.
+    \item Write the thesis.
+\end{itemize}

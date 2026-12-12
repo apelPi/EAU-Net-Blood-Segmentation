@@ -1,0 +1,155 @@
+\documentclass[12pt,phd,times]{pkmthesis}
+\usepackage{amsmath,amssymb,epsfig,graphicx,setspace,url,float}
+\usepackage{pstricks,colortab,pifont}
+\usepackage{lscape,multicol,multirow,longtable,subfigure}
+\usepackage{cite, bm}
+\usepackage[english]{babel}
+\usepackage[small,bf]{caption}
+\captionsetup[table]{position=top}
+\usepackage{csquotes}
+\usepackage{threeparttable}
+\setlength{\textfloatsep}{1cm}
+\normalem
+\setlength{\abovecaptionskip}{8pt}
+\setlength{\belowcaptionskip}{8pt}
+\usepackage[table]{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,backgrounds}
+\tikzset{every picture/.append style={execute at begin picture={\linespread{1}\selectfont}}}
+\usepackage{array,tabularx,makecell}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+\graphicspath{{figures/}}
+\newcommand{\EAU}{EAU-Net}
+\newcommand{\MAE}{\mathrm{MAE}}
+\usepackage{mathptmx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{extra_functions}
+\input{pagesetup_pkm_middleside.tex}
+\hypersetup{pdftitle={Edge-Aware Segmentation for Counting Overlapping Blood Cells},
+            pdfauthor={Aditya Bharadwaj},
+            pdfsubject={MTP Report, Evaluation 2 (revised)}}
+\raggedbottom
+
+\begin {document}
+\setcounter{page}{1} \pagenumbering{roman}
+\doublespacing
+\thispagestyle{empty}
+\pdfbookmark{Title}{Title}
+\include{FrontPages/title_page}
+\thispagestyle{empty}
+
+\clearpage
+\thispagestyle{empty}
+\pdfbookmark{Declaration}{Declaration}
+\include{FrontPages/Certificate}
+
+\thispagestyle{empty}
+\pdfbookmark{Acknowledgement}{Acknowledgement}
+\include{FrontPages/Acknowledgement}
+\thispagestyle{empty}
+\clearpage
+
+\thispagestyle{empty}
+\pdfbookmark{Abstract}{Abstract}
+\begin{center}
+	{\bf{Abstract}}
+\end{center}
+A complete blood count can in principle be read from a smear image, but red cells touch and overlap, and public datasets annotate each cell with a bounding box only. This project counts red cells, white cells and platelets with an edge-aware segmentation network (EAU-Net) trained on masks derived from the boxes, under a held-out, count-based protocol. In the first evaluation the network counted red cells with an error of 1.12 per image on the TXL-PBC test set.
+
+This report covers the second evaluation. Masks from the Segment Anything Model (SAM) give better cell outlines but not better counts (1.14 against 1.03 over three seeds). On a source never seen in training, colour augmentation removes a stain-colour shift (Raabin-WBC: 2.16 to 0.75) but not crowding (BCCD). An over-count on the BCDD source is traced to translucent overlapping red cells, whose visible double outlines split each overlap into an extra piece; a label change does not fix it, and a merge step in the counter fixes it only partly. A zero-shot generalist segmenter, Cellpose-SAM, counts red cells less accurately than EAU-Net (1.75 against 1.12). Two early results of the next phase are reported: counting from \textbf{learned cell centres} lowers the red-cell error to \textbf{0.77} over three seeds and removes the BCDD over-count (3.17 to 0.57), and adapting to a new laboratory with five labelled images and replay fixes the crowded source (4.17 to 1.28) without forgetting the others. The hand-traced check set for shape quality is in progress.
+
+\vspace{0.3cm}
+\noindent\emph{Keywords:} blood cell counting, edge-aware segmentation, pseudo-masks, stain normalisation, overlapping cells, continual learning.
+\thispagestyle{empty}
+\clearpage
+\clearpage
+\thispagestyle{empty}
+\dominitoc
+\dominilof
+\dominilot
+\fancyhf{} \fancyhead[LE]{\bfseries\small{\leftmark}}
+\fancyhead[RO]{\bfseries\small{\rightmark}}
+\fancyfoot[CE,CO]{\bfseries\thepage}
+\renewcommand{\baselinestretch}{1}
+\pdfbookmark[0]{Index}{index}
+\pdfbookmark[1]{Contents}{toc}
+\fancyhead[LE]{\bfseries\small{Contents}}
+\fancyhead[RO]{\bfseries\small{Contents}}
+\tableofcontents
+\clearpage
+\pdfbookmark[1]{List of Figures}{lof}
+\addstarredchapter{List of Figures}
+\fancyhead[LE]{\bfseries\small{List of Figures}}
+\fancyhead[RO]{\bfseries\small{List of Figures}}
+\listoffigures
+\clearpage
+\pdfbookmark[1]{List of Tables}{lot}
+\addstarredchapter{List of Tables}
+\fancyhead[LE]{\bfseries\small{List of Tables}}
+\fancyhead[RO]{\bfseries\small{List of Tables}}
+\listoftables
+\clearpage
+\fancyhead[LE]{\bfseries\small{List of Acronyms}}
+\fancyhead[RO]{\bfseries\small{List of Acronyms}}
+\pdfbookmark[1]{List of Acronyms}{loa}
+\addstarredchapter{List of Acronyms}
+\include{FrontPages/Acronyms}
+\clearpage
+\fancyhf{}
+\fancyhead[LE]{\bfseries\small{\leftmark}}
+\fancyhead[RO]{\bfseries\small{\rightmark}}
+\fancyfoot[CE,CO]{\bfseries\thepage}
+\setcounter{page}{1} \pagenumbering{arabic}
+\renewcommand{\labelenumi}{(\roman{enumi})}
+
+\chapter{Introduction}\label{chap:intro}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter introduces automated blood cell counting, explains why overlapping red cells and box-only annotations make it hard, and outlines the report.}
+\include{chapters/1/introduction}
+
+\chapter{A Review on Blood Cell Counting and Segmentation}\label{chap:review}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter reviews the background and the most relevant work, identifies the research gaps, states the problem formally and sets out the thesis objectives.}
+\include{chapters/2/review}
+
+\chapter{Proposed Methodology}\label{chap:methodology}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter states the hypotheses, describes the dataset, the network, the counting stage and the methods added in this phase, and explains how results are validated and which tools are used.}
+\include{chapters/3/methodology}
+
+\chapter{Experiments and Results}\label{chap:experiments}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter reports every experiment of the project in one structure: experimental setup, results, qualitative results and observations. It ends with what the experiments imply for the design of the network.}
+\include{chapters/4/experiments}
+
+\chapter{Proposed Architecture: HemaPeak}\label{chap:proposed}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter proposes HemaPeak, a lightweight network that counts and sizes blood cells from learned cell centres, built from the lessons of the experiments, and validates each of its design decisions.}
+\include{chapters/5/proposed}
+
+\chapter{Timeline and Remaining Work}\label{chap:plan}
+\vspace{-1cm}
+\noindent \rule{6.6in}{0.01in}
+\emph{This chapter sets out the timeline of the project and the work that remains.}
+\include{chapters/6/plan}
+
+\fancyhead[LE]{\bfseries\small{References}}
+\fancyhead[RO]{\bfseries\small{References}}
+\pdfbookmark[1]{References}{los}
+\addstarredchapter{References}
+\renewcommand{\bibname}{References}
+\baselineskip 14pt
+\small
+\bibliographystyle{unsrt}
+\bibliography{chapters/references/references}
+
+\end{document}

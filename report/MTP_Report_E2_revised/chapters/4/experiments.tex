@@ -1,0 +1,955 @@
+This chapter reports every experiment of the project so far, from the first and the second evaluation, in one fixed structure. Section~\ref{sec:x_common} gives the setup shared by all experiments, and Table~\ref{tab:x_overview} lists the experiments. Each experiment then has four parts: the \textbf{experimental setup} (what is compared, on which data, what is varied and what is fixed), the \textbf{results} as a table, \textbf{qualitative results} as images where the result can be seen, and the \textbf{observations} drawn from it. Section~\ref{sec:x_lessons} collects what the experiments imply for the design of the network, which Chapter~\ref{chap:proposed} turns into a new architecture.
+
+\section{Common Experimental Setup}\label{sec:x_common}
+\subsection{Data and Protocol}
+All experiments use TXL-PBC~\cite{gan2024txlpbc}: 1,260 images from four sources, split 882/252/126 into training, validation and test images (Table~\ref{tab:dataset}). The ground truth of every count is the number of annotated boxes. Counting settings and checkpoints are chosen on the validation split only, and the test split is scored once. Every error is reported with a 95\% bootstrap interval over the test images (2,000 resamples); two methods scored on the same images are compared by a paired bootstrap of the difference, and a difference is called \emph{established} only when its interval excludes zero. In leave-one-source-out experiments, the held-out source is removed from training and from the validation images used for tuning.
+
+\subsection{Training Recipe and Environment}
+Unless an experiment states otherwise, every network is trained with the recipe of Table~\ref{tab:x_recipe} on the machine of Table~\ref{tab:x_config}.
+
+\begin{table}[!htb]
+\caption{Training and evaluation recipe shared by all experiments}
+\label{tab:x_recipe}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{4.6cm}|L{9.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Input & Resized to $256\times256$, ImageNet mean and standard deviation \\ \hline
+Augmentation (training) & Flips, $90^\circ$ rotations, affine ($\pm5\%$ shift and scale, $\pm15^\circ$), brightness and contrast, elastic deformation \\ \hline
+Optimiser & Adam, learning rate $10^{-4}$, cosine schedule, 50 epochs, batch 4, mixed precision \\ \hline
+Checkpoint selection & Lowest validation count error summed over the three classes \\ \hline
+Test-time augmentation & 8 flips and rotations (D4 group), probabilities averaged \\ \hline
+Training seeds & 42 (single-seed experiments); 42, 1 and 2 where stated \\ \hline
+Primary metric & Red-cell count MAE per image; bias = mean signed error \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{table}[!htb]
+\caption{System configuration}
+\label{tab:x_config}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{4.6cm}|L{9.0cm}|}
+\hline
+\textbf{Parameter} & \textbf{Value} \\
+\hline\hline
+Machine & Acer Aspire 7 (A715-76G), Windows 11 \\ \hline
+CPU / RAM & Intel Core i5-12450H (8 cores, 12 threads) / 16 GB \\ \hline
+GPU & NVIDIA GeForce RTX 2050, 4 GB \\ \hline
+Software & Python 3.12, PyTorch 2.14 (CUDA 12.6), Albumentations 2.0, OpenCV \\ \hline
+Training time & About 70 minutes per model (50 epochs, 42M parameters) \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{List of Experiments}
+\begin{table}[!htb]
+\caption{The experiments reported in this chapter}
+\label{tab:x_overview}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{0.9cm}|L{6.0cm}|C{1.3cm}|L{5.6cm}|}
+\hline
+\textbf{No.} & \textbf{Question} & \textbf{Eval.} & \textbf{Main result (RBC MAE)} \\
+\hline\hline
+E1 & How does the method compare with baselines? & 1 & 1.12, against 3.10 (U-Net) and 1.36 (tuned YOLOv8s) \\ \hline
+E2 & Is detection mAP a good guide to counting? & 1 & No: same mAP, error 1.3--5.6 \\ \hline
+E3 & Which component makes counting work? & 1 & Edge loss: 3.27 without it \\ \hline
+E4 & Why does the counter over-split cells? & 1 & Slivers; a size filter fixes it (2.49 to 1.12) \\ \hline
+E5 & Does a larger input help? & 1 & No (512 px: 1.21) \\ \hline
+E6 & Where are the errors? & 1 & In crowded sources (BCDD 2.93) \\ \hline
+E7 & How good can the counter be with perfect borders? & 1 & 0.11: the borders limit the count \\ \hline
+E8 & Do SAM masks follow cells better than ellipses? & 1 & Yes, for 96.5\% of red cells \\ \hline
+E9 & Does training on SAM masks lower the count error? & 2 & No: 1.14 against 1.03 (3 seeds) \\ \hline
+E10 & How much does an unseen laboratory cost, and does colour handling help? & 2 & Colour fixes stain shift, not crowding \\ \hline
+E11 & Why is BCDD over-counted? & 2 & Translucent overlaps: lenses are counted \\ \hline
+E12 & Can labels or the counter remove the over-count? & 2 & Only partly (1.27 / 1.00--1.07) \\ \hline
+E13 & Does a generalist segmenter do better? & 2 & No: Cellpose-SAM 1.75 \\ \hline
+E14 & Does counting learned cell centres work better? & 2--3 & Yes: 0.77 $\pm$ 0.04 (3 seeds) \\ \hline
+E15 & Can a few images adapt the model to a new laboratory? & 2--3 & Yes, with replay: BCCD 4.17 to 1.28 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+% =====================================================================================
+\section{E1: Comparison with Baselines}\label{sec:x_e1}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E1: experimental setup}
+\label{tab:x_e1_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Place the re-implemented EAU-Net against the obvious alternatives under one protocol \\ \hline
+Methods & Plain U-Net (no AWARE, attention or edge loss); the original EAU-Net code retrained with its own counter and 3-fold TTA; YOLOv8s (COCO-pretrained, $640\times640$, 50 epochs) at default and at validation-tuned thresholds; EAU-Net (this work) \\ \hline
+Data & Trained on the 882 training images, tuned on the 252 validation images, scored on the 126 test images \\ \hline
+Metrics & Count MAE and bias per class; mIoU against the pseudo-masks (mAP$_{50}$ for the detector) \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E1: counting and segmentation results on the test set}
+\label{tab:x_e1}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{4.2cm}|R{2.8cm}|R{1.1cm}|R{1.1cm}|R{1.1cm}|R{1.6cm}|}
+\hline
+\textbf{Method} & \textbf{RBC MAE [95\% CI]} & \textbf{Bias} & \textbf{WBC} & \textbf{PLT} & \textbf{mIoU} \\
+\hline\hline
+U-Net & 3.10 [2.57, 3.66] & $-2.79$ & 0.111 & 0.056 & 0.809 \\ \hline
+EAU-Net, original implementation & 3.81 [3.18, 4.41] & $-3.78$ & 0.127 & 0.063 & 0.824 \\ \hline
+YOLOv8s, default thresholds & 3.52 & $+3.37$ & 0.016 & 0.095 & mAP$_{50}$ 0.986 \\ \hline
+YOLOv8s, tuned thresholds & 1.36 & $+0.44$ & 0.016 & 0.048 & mAP$_{50}$ 0.986 \\ \hline
+\textbf{EAU-Net (this work)} & \textbf{1.12 [0.86, 1.44]} & $\mathbf{+0.10}$ & 0.071 & \textbf{0.032} & 0.823 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.86\textwidth]{qualitative_v8.jpg}
+\caption[E1: EAU-Net on test images of three sources]{E1: test images from three sources (rows): input, predicted edge probability, and the separated red cells with predicted / annotated counts. The bottom image contains duplicated annotations.}
+\label{fig:x_e1}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item EAU-Net counts red cells with an error of 1.12 per image (about 8\% of the mean of 13.5), with almost no bias; white-cell and platelet counts are nearly exact.
+    \item Segmentation quality alone does not decide counting: the original implementation has the same mIoU (0.824) but undercounts by 3.8 red cells per image.
+    \item A detector with tuned thresholds is a strong baseline (1.36); the difference to EAU-Net, $0.23$ $[-0.09, 0.51]$, is not established.
+\end{itemize}
+
+% =====================================================================================
+\section{E2: Detector Thresholds and mAP}\label{sec:x_e2}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E2: experimental setup}
+\label{tab:x_e2_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test whether detection mAP predicts counting accuracy \\ \hline
+Model & The YOLOv8s model of E1 \\ \hline
+Varied & Confidence threshold 0.05--0.95 (NMS IoU 0.7); NMS IoU 0.3--0.9 \\ \hline
+Metrics & Test RBC count MAE; mAP$_{50}$ \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E2: count error of one detector at different confidence thresholds}
+\label{tab:x_e2}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{3.4cm}|C{2.4cm}|C{2.6cm}|}
+\hline
+\textbf{Confidence threshold} & \textbf{mAP$_{50}$} & \textbf{RBC MAE} \\
+\hline\hline
+0.05 & 0.986 & 5.6 \\ \hline
+0.25 (default) & 0.986 & 3.5 \\ \hline
+0.75--0.80 (tuned) & 0.986 & \textbf{1.3} \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.74\textwidth]{yolo_conf_sensitivity.jpg}
+\caption[E2: detector count error against confidence threshold]{E2: YOLOv8s red-cell count error on the test set against its confidence threshold. mAP$_{50}$ is 0.986 throughout; the dashed line marks EAU-Net (1.12).}
+\label{fig:x_e2}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item The same detector, with the same mAP$_{50}$ of 0.986, counts with an error from 1.3 to 5.6 depending on a threshold that mAP never tests. Count error must therefore be reported directly.
+    \item The NMS overlap threshold hardly mattered (validation error 1.19--1.25 for IoU 0.3--0.9).
+\end{itemize}
+
+% =====================================================================================
+\section{E3: Ablation of the Network Components}\label{sec:x_e3}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E3: experimental setup}
+\label{tab:x_e3_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Find which part of EAU-Net makes counting work \\ \hline
+Variants & Full EAU-Net; EAU-Net without the edge loss (all else unchanged); plain U-Net (no AWARE, no attention gates, no edge loss) \\ \hline
+Counting & Watershed counter with settings tuned per variant on validation; without an edge loss the edge map is not used \\ \hline
+Metrics & Test count MAE and bias; mIoU \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E3: ablation of the edge loss, the AWARE block and the attention gates}
+\label{tab:x_e3}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{6.4cm}|R{2.3cm}|R{1.2cm}|R{1.2cm}|R{1.3cm}|}
+\hline
+\textbf{Variant} & \textbf{RBC MAE (bias)} & \textbf{WBC} & \textbf{PLT} & \textbf{mIoU} \\
+\hline\hline
+Full EAU-Net & \textbf{1.12} ($+0.10$) & \textbf{0.071} & \textbf{0.032} & \textbf{0.823} \\ \hline
+Without edge loss & 3.27 ($-2.76$) & 0.167 & 0.071 & 0.735 \\ \hline
+Plain U-Net (no AWARE, no attention, no edge loss) & 3.10 ($-2.79$) & 0.111 & 0.056 & 0.809 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{edge_ablation.jpg}
+\caption[E3: counting with and without the edge loss]{E3: a BCCD and a PBC test image counted by the model trained without the edge loss (middle) and with it (right). Colours mark counted red cells. Without edges, touching cells merge into one region and the count falls far short.}
+\label{fig:x_e3}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item The edge loss is the component that makes counting work: without it the error nearly triples and touching cells merge (Figure~\ref{fig:x_e3}).
+    \item Without the edge loss, the AWARE block and the attention gates give no gain over a plain U-Net (3.27 against 3.10). There is no evidence so far that they help counting.
+    \item The tuned counter uses the edge map for red cells only ($\tau_e=0.5$) and switches it off for white cells and platelets ($\tau_e=1.01$): edges matter where cells touch.
+\end{itemize}
+
+% =====================================================================================
+\section{E4: Over-Splitting and the Minimum-Area Filter}\label{sec:x_e4}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E4: experimental setup}
+\label{tab:x_e4_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Explain why the trained model over-counted, and fix it without retraining \\ \hline
+Model & The main EAU-Net of E1 \\ \hline
+Varied & Minimum fragment area $A_{\min}$: 8 px (no filter) against a per-class value tuned on validation (500 px for red cells) \\ \hline
+Metrics & Test count MAE and bias \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E4: effect of the minimum-area filter}
+\label{tab:x_e4}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{5.6cm}|R{2.4cm}|R{1.4cm}|R{1.4cm}|}
+\hline
+\textbf{Counter} & \textbf{RBC MAE (bias)} & \textbf{WBC} & \textbf{PLT} \\
+\hline\hline
+No filter ($A_{\min}=8$ px) & 2.49 ($+1.92$) & 1.151 & 0.079 \\ \hline
+Tuned filter & \textbf{1.12} ($+0.10$) & \textbf{0.071} & \textbf{0.032} \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.80\textwidth]{fragment_filter.jpg}
+\caption[E4: the same image counted without and with the filter]{E4: one test image counted without (left) and with (right) the minimum-area filter: 36 and 21 red cells, against 19 annotated. The edge map shaves thin slivers off cell borders, and each sliver is counted.}
+\label{fig:x_e4}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item The edge map does not cut cells in half; it shaves slivers off their borders, and every sliver becomes a count.
+    \item A size filter chosen on validation removes this error without retraining. It is, however, one more hand-tuned rule that a counter based on cell centres does not need (E14).
+\end{itemize}
+
+% =====================================================================================
+\section{E5: Input Resolution}\label{sec:x_e5}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E5: experimental setup}
+\label{tab:x_e5_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test whether the $16\times16$ bottleneck at $256\times256$ input limits the model (the AWARE branches with dilation 12 and 18 see mostly padding there) \\ \hline
+Varied & Input $256\times256$ against $512\times512$ (batch 2 with 2-step gradient accumulation, same effective batch) \\ \hline
+Metrics & Test count MAE and bias; mIoU \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E5: input resolution}
+\label{tab:x_e5}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{5.6cm}|R{2.4cm}|R{1.2cm}|R{1.2cm}|R{1.3cm}|}
+\hline
+\textbf{Input} & \textbf{RBC MAE (bias)} & \textbf{WBC} & \textbf{PLT} & \textbf{mIoU} \\
+\hline\hline
+$256\times256$ & \textbf{1.12} ($+0.10$) & 0.071 & \textbf{0.032} & \textbf{0.823} \\ \hline
+$512\times512$, best validation checkpoint & 1.21 ($-0.41$) & \textbf{0.048} & 0.071 & 0.815 \\ \hline
+$512\times512$, last epoch & 1.16 ($-0.29$) & 0.087 & 0.095 & 0.809 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+No image is shown: the two resolutions give visually indistinguishable masks, and the comparison is in the numbers.
+
+\subsection{Observations}
+\begin{itemize}
+    \item Four times the compute brings no gain, so $256\times256$ is kept.
+    \item The tuned minimum area at 512 (2,600 px, 650 px at 256 scale) matches the 256 value, so the filter reflects cell size, not resolution.
+\end{itemize}
+
+% =====================================================================================
+\section{E6: Error by Image Source}\label{sec:x_e6}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E6: experimental setup}
+\label{tab:x_e6_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Find where the remaining error lies \\ \hline
+Model & The main EAU-Net of E1, counting settings unchanged \\ \hline
+Data & The test split, divided by TXL-PBC source \\ \hline
+Metric & RBC count MAE per source with 95\% CI \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E6: red-cell count error by source (test split)}
+\label{tab:x_e6}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.0cm}|R{1.6cm}|R{2.4cm}|R{3.0cm}|}
+\hline
+\textbf{Source} & \textbf{Images} & \textbf{RBCs / image} & \textbf{RBC MAE [95\% CI]} \\
+\hline\hline
+BCDD & 14 & 16.4 & 2.93 [1.64, 4.64] \\ \hline
+BCCD & 18 & 20.9 & 1.28 [0.67, 1.94] \\ \hline
+PBC & 50 & 12.7 & 0.96 [0.56, 1.50] \\ \hline
+Raabin-WBC & 44 & 10.4 & 0.66 [0.46, 0.86] \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.98\textwidth]{sources.jpg}
+\caption[E6: one test image from each source]{E6: one test image from each source. Stain colour, magnification and crowding differ; BCDD's red cells overlap in large clumps.}
+\label{fig:x_e6}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item The error grows with crowding. BCDD, with only 2.9 connected red-cell regions per image for 16.4 cells, is the hardest source; E11 explains why.
+    \item The per-source test sets are small (14--50 images), so these figures are indicative.
+\end{itemize}
+
+% =====================================================================================
+\section{E7: Counting with Perfect Borders (Oracle)}\label{sec:x_e7}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E7: experimental setup}
+\label{tab:x_e7_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Separate errors of the counter from errors of the predicted borders \\ \hline
+Input to the counter & Class masks and edge maps derived from the labels, in place of the network's predictions \\ \hline
+Data & Validation images \\ \hline
+Metric & RBC count MAE \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E7: counting from label-derived masks}
+\label{tab:x_e7}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{7.4cm}|R{2.4cm}|}
+\hline
+\textbf{Counter input} & \textbf{RBC MAE} \\
+\hline\hline
+Connected regions of the label mask & 6.70 \\ \hline
+Label mask, watershed without edges & 3.26 \\ \hline
+Label mask and label edges, watershed & \textbf{0.11} \\ \hline
+\emph{For reference:} predicted mask and edges (E1, test) & 1.12 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+No image is shown; the experiment replaces predictions by labels, so there is nothing new to see.
+
+\subsection{Observations}
+\begin{itemize}
+    \item With correct borders the counter is almost exact (0.11), so nearly all of the error comes from the predicted borders. Predicting each cell more directly (E14) is where the headroom lies.
+\end{itemize}
+
+% =====================================================================================
+\section{E8: Quality of SAM Pseudo-Masks}\label{sec:x_e8}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E8: experimental setup}
+\label{tab:x_e8_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test whether box-prompted MobileSAM~\cite{zhang2023mobilesam} masks follow cells better than ellipses (red cells) and GrabCut (white cells, platelets) \\ \hline
+Data & Every annotated box in 60 validation images (962 cells) \\ \hline
+Metric & Edge alignment: mean image gradient along the mask outline divided by the image's mean gradient (high when the outline lies on a membrane); IoU between the two masks \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E8: box-prompted MobileSAM against the current pseudo-masks}
+\label{tab:x_e8}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{2.5cm}|L{1.7cm}|R{2.2cm}|R{2.0cm}|R{2.2cm}|R{2.2cm}|}
+\hline
+\textbf{Class (cells)} & \textbf{Current mask} & \textbf{Alignment, current} & \textbf{Alignment, SAM} & \textbf{SAM better aligned} & \textbf{IoU, SAM vs current} \\
+\hline\hline
+RBC (886) & Ellipse & 1.33 & \textbf{2.43} & 96.5\% & 0.74 \\ \hline
+WBC (61) & GrabCut & \textbf{6.42} & 4.97 & 14.8\% & 0.81 \\ \hline
+Platelet (15) & GrabCut & \textbf{5.78} & 3.92 & 0\% & 0.68 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.74\textwidth]{sam_vs_ellipse.jpg}
+\caption[E8: ellipse pseudo-masks against SAM masks]{E8: validation images (left), current pseudo-masks (middle) and box-prompted MobileSAM masks (right). SAM outlines follow non-round red cells and keep touching cells apart.}
+\label{fig:x_e8}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item SAM outlines sit on stronger edges for 96.5\% of red cells; for white cells and platelets GrabCut is better, so SAM is used for red cells only.
+    \item MobileSAM needs about 1 s per image, 20 minutes for the whole dataset.
+\end{itemize}
+
+% =====================================================================================
+\section{E9: Training on SAM Pseudo-Masks}\label{sec:x_e9}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E9: experimental setup}
+\label{tab:x_e9_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test hypothesis H1: better red-cell masks lower the count error \\ \hline
+Varied & Red-cell training masks: ellipses against SAM masks (a SAM mask replaces the ellipse when it covers most of the box and little outside it) \\ \hline
+Fixed & Network, recipe and counter; white-cell and platelet masks \\ \hline
+Repeats & Three seeds per arm (6 models) \\ \hline
+Metrics & Test count MAE; paired bootstrap difference averaged over seeds \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E9: ellipse against SAM red-cell masks, test set, three seeds}
+\label{tab:x_e9}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|C{2.6cm}|C{3.4cm}|C{2.6cm}|C{1.6cm}|C{1.8cm}|}
+\hline
+\textbf{Training masks} & \textbf{RBC MAE per seed} & \textbf{RBC mean $\pm$ sd} & \textbf{WBC} & \textbf{Platelets} \\
+\hline\hline
+Ellipse & 1.12, 1.00, 0.98 & \textbf{1.03 $\pm$ 0.07} & \textbf{0.09} & 0.08 \\ \hline
+SAM & 1.12, 1.12, 1.17 & 1.14 $\pm$ 0.03 & 0.19 & \textbf{0.06} \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{sam_trained.jpg}
+\caption[E9: training targets and predicted red-cell masks]{E9: the most crowded BCCD test image. Top: input, ellipse target, SAM target. Bottom: red-cell masks predicted by the ellipse-trained and the SAM-trained model. The SAM-trained masks are tighter, but in both the touching cells are joined in the same places, which is what decides the count.}
+\label{fig:x_e9}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item The paired difference in red-cell error is $+0.10$ $[-0.05, +0.26]$: no gain is established, so H1 is not supported for counts.
+    \item The higher white-cell error of the SAM models comes from one test image; without it the difference is $+0.04$ $[-0.00, +0.09]$.
+    \item The count depends on how touching cells are separated, which the shape of the training mask does not change (Figure~\ref{fig:x_e9}). Ellipses are cheaper and are kept.
+\end{itemize}
+
+% =====================================================================================
+\section{E10: An Unseen Laboratory and Colour Handling}\label{sec:x_e10}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E10: experimental setup}
+\label{tab:x_e10_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test hypothesis H2: the error on an unseen source is mostly caused by its stain colour \\ \hline
+Models & For each of the 4 sources, three models trained without it: no normalisation, Reinhard normalisation~\cite{reinhard2001color} (training and test), colour augmentation (training only; hue $\pm20$, saturation $\pm40$, value $\pm25$, channel shifts $\pm25$, gamma 0.7--1.4). Compared with the model that saw the source (``seen'') \\ \hline
+Repeats & Three seeds: $4\times3\times3 = 36$ models, plus 3 seen models \\ \hline
+Counting & Settings tuned on validation images of the other three sources \\ \hline
+Metric & RBC count MAE on the held-out source's test images \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E10: red-cell error on each source's test images when the source is unseen in training (mean $\pm$ sd over three seeds)}
+\label{tab:x_e10}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{2.8cm}|C{2.3cm}|C{2.3cm}|C{2.3cm}|C{2.5cm}|}
+\hline
+\textbf{Source (test images)} & \textbf{Seen} & \textbf{Unseen} & \textbf{+ Reinhard} & \textbf{+ Colour aug.} \\
+\hline\hline
+BCCD (18) & \textbf{2.57 $\pm$ 0.72} & 4.57 $\pm$ 0.42 & 4.96 $\pm$ 0.98 & 4.59 $\pm$ 0.56 \\ \hline
+BCDD (14) & 2.98 $\pm$ 0.55 & 2.43 $\pm$ 0.36 & \textbf{1.29 $\pm$ 0.14} & 1.43 $\pm$ 0.43 \\ \hline
+PBC (50) & \textbf{1.03 $\pm$ 0.12} & 1.04 $\pm$ 0.07 & 1.22 $\pm$ 0.03 & 1.13 $\pm$ 0.10 \\ \hline
+Raabin-WBC (44) & \textbf{0.64 $\pm$ 0.05} & 1.82 $\pm$ 0.31 & 0.98 $\pm$ 0.04 & 0.86 $\pm$ 0.20 \\ \hline
+Mean of sources & 1.81 & 2.47 & 2.11 & \textbf{2.00} \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{rq2_three_seeds.png}
+\caption[E10: unseen-source error, three seeds]{E10: the table as a chart; bars are means, dots the three seeds.}
+\label{fig:x_e10a}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.98\textwidth]{unseen_example.jpg}
+\caption[E10: one image of an unseen source counted by three models]{E10: a Raabin-WBC test image (top) and a BCCD test image (bottom) counted by the seen model, the unseen model and the unseen model with colour augmentation. On Raabin-WBC colour augmentation recovers the cells; on BCCD the crowded cells stay merged whatever the colour handling.}
+\label{fig:x_e10b}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item The cost of an unseen source depends on the source: large for BCCD ($+2.0$) and Raabin-WBC ($+1.2$), none for PBC.
+    \item Colour handling recovers Raabin-WBC, whose images differ mainly in colour (1.82 to 0.86 with colour augmentation), but not BCCD, the most crowded source: there the problem is separating cells, not colour. H2 holds for colour shifts only.
+    \item Colour augmentation and Reinhard normalisation are close (mean 2.00 against 2.11), and colour augmentation needs no reference statistics at test time, which suits a phone.
+    \item On BCDD the unseen models count better than the seen one; E11 explains why.
+\end{itemize}
+
+% =====================================================================================
+\section{E11: Diagnosis of the BCDD Over-Count}\label{sec:x_e11}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E11: experimental setup}
+\label{tab:x_e11_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test hypothesis H3: the BCDD over-count comes from how overlapping cells are cut, not from missing annotations \\ \hline
+Model & The main EAU-Net with its counting settings, on all images of every source \\ \hline
+Measurements & Annotated boxes grouped into clumps of overlapping cells, and counted pieces compared with boxes per clump; image contrast along overlap arcs relative to outer outlines; area of the overlap lenses \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E11: red cells in clumps of five or more overlapping cells, and the visibility of overlap arcs}
+\label{tab:x_e11}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{2.2cm}|C{1.4cm}|C{1.9cm}|C{2.5cm}|C{2.2cm}|C{2.2cm}|}
+\hline
+\textbf{Source} & \textbf{Red cells} & \textbf{Share in clumps of 5+} & \textbf{Net count error in those clumps} & \textbf{Arc / outline contrast} & \textbf{Lenses $\geq$ 500 px} \\
+\hline\hline
+BCDD & 1634 & \textbf{65\%} & $\mathbf{+108}$ & \textbf{1.10} & \textbf{32\%} \\ \hline
+BCCD & 3179 & 8\% & $-8$ & 0.97 & 14\% \\ \hline
+PBC & 6325 & 5\% & $-9$ & 0.53 & 29\% \\ \hline
+Raabin-WBC & 5164 & 4\% & $-12$ & 0.73 & 27\% \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{bcdd_visible_arcs.jpg}
+\caption[E11: visible overlap arcs in BCDD]{E11: BCDD red cells are translucent, so both outlines of an overlap are visible, and the network draws both.}
+\label{fig:x_e11}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item The main model counts 121 red cells too many on BCDD, almost all of them in clumps of five or more cells, which hold 65\% of BCDD's red cells and 4--8\% elsewhere.
+    \item Only BCDD has both visible arcs and large lenses. Its overlap arcs are as strong as the outer outlines (1.10), so the network draws both arcs, and 32\% of its lenses exceed the 500-pixel minimum area, so they are counted as cells. BCCD has visible arcs (0.97) but small lenses, which the filter drops; PBC has large lenses but faint arcs (0.53). H3 is supported.
+\end{itemize}
+
+% =====================================================================================
+\section{E12: Removing the Over-Count in the Labels or in the Counter}\label{sec:x_e12}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E12: experimental setup}
+\label{tab:x_e12_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test two fixes for the lens over-count \\ \hline
+Fix 1: labels & \emph{Outer-outline} edge targets: edge labels removed inside regions covered by two or more red-cell ellipses; retrained with three seeds \\ \hline
+Fix 2: counter & \emph{Lens merge}: a piece that touches two or more pieces, has almost no background around it and is small relative to its neighbour is merged into the neighbour; its settings tuned on validation with the base settings kept (``fixed'') or re-tuned (``joint'') \\ \hline
+Metrics & RBC MAE on all images of each source (main seed) and on the test set over three seeds \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E12: red-cell error of the over-count fixes}
+\label{tab:x_e12}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.2cm}|C{2.0cm}|C{2.6cm}|C{2.6cm}|}
+\hline
+\textbf{Source} & \textbf{Current} & \textbf{Outer-outline labels} & \textbf{Lens merge} \\
+\hline\hline
+BCDD & 2.29 & 1.82 & \textbf{1.75} \\ \hline
+BCCD & 1.33 & 1.40 & \textbf{1.29} \\ \hline
+PBC & 0.78 & 0.91 & \textbf{0.70} \\ \hline
+Raabin-WBC & 0.72 & 0.72 & \textbf{0.66} \\ \hline
+Test set, 3 seeds & 1.03 & 1.27 & \textbf{1.00} / 1.07$^*$ \\
+\hline
+\end{tabular}
+\end{center}
+\footnotesize{$^*$ Lens merge with the base settings kept / fully re-tuned. Per-source rows include training images, which is fair for comparing counters on one model.}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.95\textwidth]{lens_merge_example.jpg}
+\caption[E12: the lens merge on a BCDD image]{E12: a BCDD image (17 annotated red cells), the predicted edges, and the counted pieces without (26) and with the lens merge.}
+\label{fig:x_e12}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item Outer-outline labels lower the BCDD error but raise the test error over three seeds ($+0.24$ $[+0.12, +0.36]$): the network still draws arcs that are visible in the image.
+    \item The lens merge helps the main model on every source ($-0.12$ $[-0.22, -0.02]$ on the test set), but the gain does not reproduce across seeds when the counter is re-tuned ($+0.04$ $[-0.03, +0.11]$).
+    \item Borders inferred from boxes cannot represent overlapping cells; neither fix removes the problem reliably. This motivates E14.
+\end{itemize}
+
+% =====================================================================================
+\section{E13: A Generalist Segmenter (Cellpose-SAM)}\label{sec:x_e13}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E13: experimental setup}
+\label{tab:x_e13_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test whether a large pretrained cell segmenter counts better without any training on TXL-PBC \\ \hline
+Method & Cellpose-SAM~\cite{pachitariu2025cpsam} zero-shot; cell diameter and minimum area tuned on validation; each cell takes its class from EAU-Net's class map \\ \hline
+Metric & Test count MAE per class; paired difference to EAU-Net \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E13: Cellpose-SAM against EAU-Net on the test set}
+\label{tab:x_e13}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{5.0cm}|C{2.2cm}|C{2.0cm}|C{2.0cm}|}
+\hline
+\textbf{Method} & \textbf{Red cells} & \textbf{White cells} & \textbf{Platelets} \\
+\hline\hline
+Cellpose-SAM, zero-shot & 1.75 & 0.14 & 0.36 \\ \hline
+EAU-Net (main model) & \textbf{1.12} & \textbf{0.07} & \textbf{0.03} \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{cellpose_example.jpg}
+\caption[E13: Cellpose-SAM against EAU-Net on one image]{E13: a typical test image (22 red cells): Cellpose-SAM finds 19, EAU-Net 22. Cellpose-SAM mostly misses faint and partly visible cells.}
+\label{fig:x_e13}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item Cellpose-SAM undercounts red cells by 1.5 per image and misses most platelets; the difference to EAU-Net is $+0.63$ $[+0.17, +1.21]$.
+    \item A generalist model is not a substitute for training on smear images.
+\end{itemize}
+
+% =====================================================================================
+\section{E14: Counting from Learned Cell Centres}\label{sec:x_e14}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E14: experimental setup}
+\label{tab:x_e14_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test hypothesis H4 (first part): counting learned cell centres, which boxes define even for overlapping cells, beats cutting masks along predicted borders \\ \hline
+Model & EAU-Net with a third head predicting one centre heatmap per class (Gaussian targets at box centres, CenterNet focal loss~\cite{zhou2019centernet}) \\ \hline
+Counting & Number of heatmap peaks; threshold, window and mask condition tuned on validation. Control: the same models counted with the watershed and lens merge \\ \hline
+Repeats & Three seeds \\ \hline
+Metrics & Test count MAE with paired differences; BCDD error under the leave-one-source-out tuning \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E14: learned centres against the current counter, test set}
+\label{tab:x_e14}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{2.6cm}|C{2.6cm}|C{2.6cm}|C{4.2cm}|}
+\hline
+\textbf{Seed} & \textbf{Current counter} & \textbf{Learned centres} & \textbf{Difference [95\% CI]} \\
+\hline\hline
+42 (main) & 1.12 & \textbf{0.77} & $-0.35$ [$-0.59$, $-0.14$] \\ \hline
+1 & 1.00 & \textbf{0.73} & $-0.27$ [$-0.51$, $-0.07$] \\ \hline
+2 & 0.98 & \textbf{0.82} & $-0.17$ [$-0.33$, $0.00$] \\ \hline
+Mean $\pm$ sd & 1.03 $\pm$ 0.07 & \textbf{0.77 $\pm$ 0.04} & \\ \hline
+WBC (mean) & 0.087 & \textbf{0.021} & \\ \hline
+Platelets (mean) & 0.082 & \textbf{0.048} & \\ \hline
+BCDD, all images & 3.17 & \textbf{0.57} & \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{centre_example.jpg}
+\caption[E14: learned cell centres on BCDD images]{E14: two BCDD images, the predicted centre heatmap, and the counted centres (red crosses) against the box centres (green dots). Overlapping cells get separate peaks without any border being drawn.}
+\label{fig:x_e14}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item Centres lower the red-cell error on every seed (1.03 to 0.77) and also lower the white-cell and platelet errors.
+    \item Counted with the watershed instead, the same models give 0.91--1.11, so the gain comes from counting by centres, not from better masks.
+    \item On BCDD the error falls from 3.17 to 0.57; in BCDD's clumps of five or more cells the model counts 1,057 cells against 1,059 annotated (the watershed counter: 1,167). No fragment filter or lens merge is needed.
+\end{itemize}
+
+% =====================================================================================
+\section{E15: Adapting to a New Laboratory with a Few Images}\label{sec:x_e15}
+\subsection{Experimental Setup}
+\begin{table}[!htb]
+\caption{E15: experimental setup}
+\label{tab:x_e15_setup}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.6cm}|L{10.0cm}|}
+\hline
+\textbf{Item} & \textbf{Setting} \\
+\hline\hline
+Aim & Test hypothesis H4 (second part): a few labelled images from a new laboratory adapt the model without forgetting \\ \hline
+Start & The unseen-source models of E10 (no normalisation, seed 42) \\ \hline
+Methods & Fine-tuning; replay (half of every batch from earlier sources); EWC~\cite{kirkpatrick2017ewc}; LwF~\cite{li2018lwf} \\ \hline
+Settings & $k\in\{5,20\}$ labelled images of the new source, 400 steps at learning rate $3\times10^{-5}$, counting settings unchanged; three random choices of the $k$ images \\ \hline
+Metrics & RBC MAE on the new source's test images; forgetting = rise in error on the other sources' test images \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Results}
+\begin{table}[!htb]
+\caption{E15: error on the new source after adaptation (forgetting in brackets), mean of three runs}
+\label{tab:x_e15}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{1.9cm}|C{0.5cm}|C{1.5cm}|C{2.0cm}|C{2.0cm}|C{2.0cm}|C{2.0cm}|}
+\hline
+\textbf{New source} & \textbf{$k$} & \textbf{Unadapted} & \textbf{Fine-tuning} & \textbf{Replay} & \textbf{EWC} & \textbf{LwF} \\
+\hline\hline
+BCCD & 5 & 4.17 & 2.09 ($+1.24$) & \textbf{1.28} ($-0.01$) & 1.78 ($+0.28$) & 2.19 ($+0.47$) \\
+ & 20 & & 1.65 ($+0.42$) & \textbf{1.50} ($-0.02$) & 1.98 ($+0.21$) & 2.24 ($+0.22$) \\ \hline
+Raabin-WBC & 5 & 2.16 & 1.28 ($+1.96$) & \textbf{0.77} ($+0.08$) & 1.15 ($+0.57$) & 0.86 ($+0.60$) \\
+ & 20 & & \textbf{0.83} ($+0.62$) & \textbf{0.83} ($-0.01$) & 1.01 ($+0.10$) & 0.99 ($+0.46$) \\ \hline
+BCDD & 5 & \textbf{2.07} & 3.02 ($+1.20$) & 2.24 ($+0.15$) & 2.26 ($+1.03$) & 2.31 ($+0.51$) \\
+ & 20 & & 2.40 ($+1.37$) & 2.50 ($+0.24$) & 2.62 ($+0.84$) & 2.10 ($+0.49$) \\ \hline
+PBC & 5 & 0.96 & 1.17 ($+0.48$) & 1.29 ($+0.05$) & 1.04 ($+0.40$) & 1.23 ($+0.37$) \\
+ & 20 & & 0.98 ($+0.10$) & \textbf{0.94} ($-0.08$) & 0.98 ($+0.23$) & 1.09 ($-0.02$) \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Qualitative Results}
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.92\textwidth]{continual_bars.png}
+\caption[E15: adaptation with five images]{E15: error on the new source after adapting with five images (left), and the rise in error on the earlier sources (right).}
+\label{fig:x_e15}
+\end{figure}
+
+\subsection{Observations}
+\begin{itemize}
+    \item Replay with five images gives the largest gain and essentially no forgetting: BCCD falls from 4.17 to 1.28, which no colour handling achieved in E10, and Raabin-WBC from 2.16 to 0.77.
+    \item Plain fine-tuning helps the new source but raises the error on the others by up to 2.0; EWC and LwF reduce this forgetting without removing it.
+    \item BCDD does not improve: adapting the watershed model to BCDD brings back its overlap problem (E11). These runs use the watershed counter; with centres (E14) the overlap problem is gone, so the combination is tested in Chapter~\ref{chap:proposed}.
+\end{itemize}
+
+% =====================================================================================
+\section{What the Experiments Imply for the Design}\label{sec:x_lessons}
+Table~\ref{tab:x_lessons} lists, for every part of the current pipeline, what the experiments show and what follows for the design. Chapter~\ref{chap:proposed} builds the new architecture from this table.
+
+\begin{table}[!htb]
+\caption{Design implications of the experiments}
+\label{tab:x_lessons}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{3.4cm}|L{6.6cm}|C{1.2cm}|C{1.6cm}|}
+\hline
+\textbf{Part} & \textbf{Evidence} & \textbf{From} & \textbf{Decision} \\
+\hline\hline
+Atrous bottleneck (AWARE) & No gain without edges (3.27 vs 3.10); dilation 12/18 see padding at $16\times16$; larger input does not help & E3, E5 & Remove \\ \hline
+Attention gates & No gain in the same ablation & E3 & Remove \\ \hline
+Edge loss & Decisive for the watershed counter (1.12 vs 3.27), not needed with centres & E3, P1 & Remove \\ \hline
+Watershed counter, fragment filter, lens merge & Need hand-tuned rules; borders cannot represent overlaps & E4, E11, E12 & Replace \\ \hline
+Learned centres & Best counter (0.77), fixes BCDD & E14 & Make primary \\ \hline
+SAM pseudo-masks & No count gain & E9 & Not used \\ \hline
+Colour augmentation & Fixes stain shift, no test-time cost & E10 & Use always \\ \hline
+Replay adaptation & Fixes crowding of a new laboratory with 5 images & E15 & Add \\ \hline
+Model size (42M) & Too large for a phone; no evidence that width is needed & -- & Halve width \\ \hline
+Cell size & Not predicted; useful clinically and for display & -- & Add head \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}

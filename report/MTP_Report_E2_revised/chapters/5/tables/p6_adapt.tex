@@ -1,0 +1,18 @@
+\begin{table}[!htb]
+\caption{P6: adapting to a left-out laboratory with five labelled images and replay (400 steps). Red-cell error on the new source; forgetting is the change in error on the earlier sources. Replay columns are the mean of three draws of the five images}
+\label{tab:p6_adapt}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{|L{1.8cm}|C{1.3cm}|C{1.5cm}|C{1.3cm}|C{1.3cm}|C{1.9cm}|C{1.3cm}|C{1.1cm}|}
+\hline
+\textbf{New source} & \textbf{EAU-Net unadapted} & \textbf{EAU-Net replay} & \textbf{EAU-Net forgetting} & \textbf{HemaPeak unadapted} & \textbf{HemaPeak replay} & \textbf{HemaPeak forgetting} & \textbf{Time (s)} \\
+\hline\hline
+BCCD & 4.17 & 1.28 & -0.00 & 5.33 & 1.56 $\pm$ 0.47 & 0.17 & 86 \\ \hline
+BCDD & 2.07 & 2.24 & 0.15 & 1.07 & 0.64 $\pm$ 0.33 & 0.08 & 86 \\ \hline
+PBC & 0.96 & 1.29 & 0.06 & 1.06 & 1.04 $\pm$ 0.02 & 0.13 & 86 \\ \hline
+Raabin-WBC & 2.16 & 0.77 & 0.08 & 0.86 & 0.63 $\pm$ 0.09 & -0.03 & 97 \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}

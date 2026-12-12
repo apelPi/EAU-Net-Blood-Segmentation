@@ -1,0 +1,27 @@
+\section{Introduction}\label{sec:intro}
+A complete blood count (CBC) reports the numbers of red blood cells (RBCs), white blood cells (WBCs) and platelets, and is among the most frequently ordered laboratory tests. Counting cells on a stained peripheral smear under a microscope is slow and varies between observers, while haematology analysers are expensive. Counting from images taken by a camera on a microscope is therefore attractive for low-cost and point-of-care settings.
+
+Two properties of the data make this hard. Red cells in a smear touch and overlap, so a method that labels pixels merges neighbouring cells into one region: on the TXL-PBC test set~\cite{gan2024txlpbc} such regions number 6.2 per image against 13.5 annotated red cells. And large public datasets annotate each cell with a bounding box, not a pixel mask, so instance segmentation methods that separate touching cells~\cite{graham2019hovernet,schmidt2018stardist,stringer2021cellpose} cannot be trained directly.
+
+The project builds on the Edge-Aware Attention U-Net (EAU-Net)~\cite{lokesh2026eaunet}, which trains on masks derived from the boxes, predicts cell borders alongside the cell classes, and counts cells by cutting each class mask along the predicted borders. The first evaluation re-implemented the method under a held-out, count-based protocol: it counted red cells with an error of 1.12 per image (95\% CI 0.86--1.44), against 3.10 for a plain U-Net and 1.36 for a YOLOv8s detector with tuned thresholds.
+
+\section{Motivation}\label{sec:motivation}
+The first evaluation left three questions open, and the second evaluation addresses them.
+
+\textbf{Are the training masks good enough?} Each red cell is trained as the ellipse inscribed in its box. Ellipses cannot follow non-round cells and spill onto their neighbours. Box-prompted masks from the Segment Anything Model (SAM)~\cite{kirillov2023sam} follow the visible cell edge instead, and the question is whether that improves the count.
+
+\textbf{Does the model work on a laboratory it has never seen?} TXL-PBC combines four sources with different stains, microscopes and cameras. A model trained without one of them, BCCD, made far more errors on it (3.29 against 1.87). A deployed counter will meet new laboratories, so this gap must be measured and closed.
+
+\textbf{Why are some images over-counted?} Measuring each source separately exposed a further problem: on the BCDD source, the main model counts many more red cells than are annotated. Figure~\ref{fig:intro_lens} shows why. BCDD's red cells are translucent, so where two overlap both outlines are visible; the network draws both, and the lens-shaped overlap is counted as an extra cell.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.95\textwidth]{lens_merge_example.jpg}
+\caption[Over-counting of overlapping red cells in BCDD]{A BCDD image (17 annotated red cells), the predicted edges, and the counted pieces without and with the lens merge of Section~\ref{sec:m_lens}. Both outlines of each overlap are drawn, so overlaps are cut into a crescent and a lens, and the lens is counted (26 pieces).}
+\label{fig:intro_lens}
+\end{figure}
+
+This report answers the first two questions, diagnoses the third, shows that a counter based on learned cell centres removes the over-count, and combines all the findings into a new, smaller architecture.
+
+\section{Outline}\label{sec:outline}
+The rest of this report is organised as follows. Chapter~\ref{chap:review} reviews the most relevant work, from classical image processing and detectors to boundary-aware segmentation, learning from boxes and robustness to new laboratories, identifies the research gaps and states the problem formally. Chapter~\ref{chap:methodology} describes the dataset, the network, the counting stage and the methods studied, along with the validation protocol and the technologies used. Chapter~\ref{chap:experiments} reports all fifteen experiments of the project in one structure (experimental setup, results, qualitative results and observations) and draws the design lessons from them. Chapter~\ref{chap:proposed} proposes a new architecture, HemaPeak, built from those lessons, and validates each of its design decisions. Chapter~\ref{chap:plan} sets out the timeline and the remaining work.
